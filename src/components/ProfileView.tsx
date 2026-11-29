@@ -175,6 +175,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ nightVision, setNightV
         </div>
       </div>
 
+      {/* iPhone Safari Install Notice */}
+      <div className="mb-6 px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-amber-200 text-xs font-semibold flex items-center gap-2.5">
+        <span className="material-symbols-outlined text-amber-300 text-lg shrink-0">phone_iphone</span>
+        <span>
+          {t(
+            'installIosBannerNotice',
+            '¿Tienes iPhone? En Apple se añade desde Safari: toca Compartir (□↑) → «Añadir a la pantalla de inicio» → «Añadir».'
+          )}
+        </span>
+      </div>
+
       {/* Offline Storage & Backpack Summary Card */}
       <div className="card-pastel-gold rounded-3xl p-6 border border-amber-400/40 shadow-xl mb-8 backdrop-blur-md">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

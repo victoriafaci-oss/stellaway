@@ -213,10 +213,13 @@ export const HeaderAndNav: React.FC<HeaderAndNavProps> = ({
                       <circle cx="73" cy="15.5" r="2.5" fill="#FFFFFF" />
                     </svg>
                   </div>
-                  <span>{t('installAppMobileBtn', 'Instalar App en Móvil')}</span>
+                <span>{t('installAppMobileBtn', 'Instalar App en Móvil')}</span>
                 </div>
                 <span className="material-symbols-outlined text-sm text-[#F0DEAA]">install_mobile</span>
               </button>
+              <p className="px-2 pt-1.5 text-[10px] text-amber-200/85 font-semibold leading-snug">
+                {t('installIosShortNotice', 'iPhone: abre en Safari → pulsa Compartir → «Añadir a la pantalla de inicio»')}
+              </p>
             </li>
 
             {/* Language Selection in Mobile Drawer */}

@@ -30,6 +30,7 @@ async function startServer() {
             filePath.endsWith("sw.js") ||
             filePath.endsWith("version.json") ||
             filePath.endsWith("manifest.json") ||
+            filePath.endsWith("apple-touch-icon.png") ||
             filePath.endsWith("index.html")
           ) {
             res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");

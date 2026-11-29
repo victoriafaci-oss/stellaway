@@ -1,13 +1,22 @@
 import React, { useState, useEffect } from 'react';
+import { X, AlertTriangle, CheckCircle2, ShieldCheck, ExternalLink, RefreshCw } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { getLocaleTag, withStripeLocale } from '../lib/i18nHelpers';
 import { clearPersistedAppAccess } from '../lib/previewAccess';
+import { withStripeLocale } from '../lib/i18nHelpers';
 
 interface SubscriptionCancellationModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCancellationSuccess?: () => void;
+}
+
+interface CancelReceipt {
+  reference: string;
+  timestamp: string;
+  planLabel: string;
+  stripeNote: string;
+  message: string;
 }
 
 export const SubscriptionCancellationModal: React.FC<SubscriptionCancellationModalProps> = ({
@@ -17,376 +26,302 @@ export const SubscriptionCancellationModal: React.FC<SubscriptionCancellationMod
 }) => {
   const { t, language } = useLanguage();
   const { user, saveUserProfileData } = useAuth();
-  const [emailOrPhone, setEmailOrPhone] = useState('');
-  const [reason, setReason] = useState('not_needed');
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [cancellationResult, setCancellationResult] = useState<{
-    reference: string;
-    timestamp: string;
-    planCancelled: string;
-    stripeCancelled?: boolean;
-    stripeNote?: string;
-    stripeSubscriptionIds?: string[];
-  } | null>(null);
 
-  // Active status details
-  const [activePlan, setActivePlan] = useState<string>('');
-  const [activePhone, setActivePhone] = useState<string>('');
+  const [contact, setContact] = useState<string>('');
+  const [reason, setReason] = useState<string>('trial');
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<CancelReceipt | null>(null);
+
+  const detectedPlanId =
+    typeof window !== 'undefined' ? localStorage.getItem('stellaway_active_plan') || '' : '';
+  const registeredEmail =
+    typeof window !== 'undefined'
+      ? localStorage.getItem('stellaway_user_email') ||
+        localStorage.getItem('stellaway_trial_email') ||
+        user?.email ||
+        ''
+      : '';
 
   useEffect(() => {
     if (isOpen) {
-      const plan = localStorage.getItem('stellaway_active_plan');
-      const trialEmail = localStorage.getItem('stellaway_trial_email');
-      const phone = localStorage.getItem('stellaway_trial_phone');
-      const savedEmail = localStorage.getItem('stellaway_user_email') || localStorage.getItem('stellaway_customer_email') || '';
-      const isSubscribed = localStorage.getItem('stellaway_subscription_active') === 'true';
-
-      if (trialEmail || (phone && phone.startsWith('+'))) {
-        const contact = trialEmail || phone || savedEmail;
-        setActivePlan(t('cancelPlan48h', 'Prueba Gratuita 48 Horas'));
-        setActivePhone(contact);
-        if (contact) setEmailOrPhone(contact);
-      } else if (plan === 'mensual') {
-        setActivePlan(t('cancelPlanMensual', 'Plan Mensual Starlight Pro (3,99 € / mes)'));
-        if (savedEmail) setEmailOrPhone(savedEmail);
-      } else if (plan === 'anual') {
-        setActivePlan(t('cancelPlanAnual', 'Plan Anual Starlight Pass (19,99 € / año)'));
-        if (savedEmail) setEmailOrPhone(savedEmail);
-      } else if (isSubscribed) {
-        setActivePlan(t('cancelPlanActive', 'Suscripción StellaWay Activa'));
-        if (savedEmail) setEmailOrPhone(savedEmail);
-      } else {
-        setActivePlan(t('cancelPlanTrial', 'Suscripción / Prueba Gratuita'));
-        if (savedEmail) setEmailOrPhone(savedEmail);
+      setErrorMsg(null);
+      setReceipt(null);
+      if (!contact && registeredEmail) {
+        setContact(registeredEmail);
       }
-      setCancellationResult(null);
     }
-  }, [isOpen, language, t]);
+  }, [isOpen, registeredEmail]);
 
   if (!isOpen) return null;
 
+  const getDetectedPlanDisplay = (): string => {
+    switch (detectedPlanId) {
+      case 'free2days':
+      case 'trial_48h':
+        return t('cancelPlan48h');
+      case 'mensual':
+        return t('cancelPlanMensual');
+      case 'anual':
+        return t('cancelPlanAnual');
+      default:
+        return localStorage.getItem('stellaway_subscription_active') === 'true'
+          ? t('cancelPlanActive')
+          : t('cancelFallbackPlan');
+    }
+  };
+
+  const stripePortalUrl = withStripeLocale('https://billing.stripe.com/', language);
+
   const handleConfirmCancellation = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsProcessing(true);
+    setSubmitting(true);
+    setErrorMsg(null);
 
-    const refCode = 'BAJA-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(1000 + Math.random() * 9000);
-    const dateFormatted = new Date().toLocaleString(getLocaleTag(language), {
-      dateStyle: 'full',
-      timeStyle: 'medium',
-    });
-
-    let stripeCancelled = false;
-    let stripeNote = '';
-    let stripeSubscriptionIds: string[] = [];
+    const planLabel = getDetectedPlanDisplay();
+    const subscriptionId =
+      typeof window !== 'undefined' ? localStorage.getItem('stellaway_transaction_id') || '' : '';
 
     try {
-      const storedTxId = localStorage.getItem('stellaway_transaction_id') || undefined;
-      // Call backend cancellation endpoint with Stripe integration
       const res = await fetch('/api/cancel-subscription', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contact: emailOrPhone,
+          contact: contact.trim() || registeredEmail,
           reason,
-          reference: refCode,
-          timestamp: new Date().toISOString(),
-          plan: activePlan,
-          subscriptionId: storedTxId && storedTxId.startsWith('sub_') ? storedTxId : undefined,
+          plan: detectedPlanId || planLabel,
+          subscriptionId,
           language,
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        if (data) {
-          stripeCancelled = Boolean(data.stripeCancelled);
-          stripeNote = data.stripeNote || '';
-          stripeSubscriptionIds = data.stripeSubscriptionIds || [];
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.error || 'Error');
+      }
+
+      clearPersistedAppAccess();
+      localStorage.setItem('stellaway_subscription_status', 'cancelled');
+      window.dispatchEvent(new CustomEvent('stellaway-subscription-cancelled'));
+
+      if (user) {
+        try {
+          await saveUserProfileData({
+            subscriptionPlan: 'cancelled',
+            accessActive: false,
+            updatedAt: new Date().toISOString(),
+          });
+        } catch {
+          // Non-fatal Firestore sync error
         }
       }
-    } catch {
-      // Fallback gracefully if network drops
-    }
 
-    // Immediate local unsubscription (localStorage + cookie)
-    clearPersistedAppAccess();
+      setReceipt({
+        reference:
+          data?.reference ||
+          `BAJA-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`,
+        timestamp: data?.timestamp || new Date().toISOString(),
+        planLabel,
+        stripeNote: data?.stripeNote || t('cancelStripeDefaultNote'),
+        message: data?.message || t('cancelSuccessDesc'),
+      });
 
-    localStorage.setItem('stellaway_subscription_status', 'cancelled');
-    localStorage.setItem('stellaway_cancellation_ref', refCode);
-    localStorage.setItem('stellaway_cancellation_date', dateFormatted);
-
-    if (user) {
-      saveUserProfileData({
-        accessActive: false,
-        subscriptionPlan: 'cancelled',
-      }).catch(() => {});
-    }
-
-    // Notify other components of the unsubscription event
-    window.dispatchEvent(new CustomEvent('stellaway-subscription-cancelled'));
-
-    setIsProcessing(false);
-    setCancellationResult({
-      reference: refCode,
-      timestamp: dateFormatted,
-      planCancelled: activePlan || t('cancelFallbackPlan', 'Suscripción / Prueba 48h'),
-      stripeCancelled,
-      stripeNote,
-      stripeSubscriptionIds,
-    });
-
-    if (onCancellationSuccess) {
-      onCancellationSuccess();
+      onCancellationSuccess?.();
+    } catch (err: any) {
+      setErrorMsg(err?.message || t('cancelSupportHint'));
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto animate-fadeIn">
-      <div
-        className="relative w-full max-w-lg bg-[#082F49] text-white rounded-3xl border-2 border-rose-500/60 shadow-[0_0_50px_rgba(244,63,94,0.35)] overflow-hidden my-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Top Header Banner */}
-        <div className="bg-gradient-to-r from-rose-950 via-rose-900 to-[#082F49] p-5 sm:p-6 border-b border-rose-500/30 flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/40 flex items-center justify-center text-rose-300 shadow-inner shrink-0">
-              <span className="material-symbols-outlined text-2xl">cancel</span>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('cancelTitle')}
+    >
+      <div className="relative w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-3xl border border-amber-400/35 bg-[#120D22]/95 text-[#e1e3e4] shadow-[0_25px_70px_rgba(0,0,0,0.75)] p-6 md:p-8">
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label={t('cancelCloseAria')}
+          className="absolute top-4 right-4 p-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 text-gray-300 hover:text-white transition-colors"
+        >
+          <X className="w-5 h-5" />
+        </button>
+
+        {receipt ? (
+          <div className="space-y-5">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div>
+                <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">
+                  {t('cancelStatusValue')}
+                </span>
+                <h3 className="text-xl font-bold text-white font-luxury">{t('cancelSuccessTitle')}</h3>
+              </div>
             </div>
-            <div>
-              <span className="px-2.5 py-0.5 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-black uppercase tracking-wider border border-rose-400/30 inline-block mb-1">
-                {t('cancelBadge', 'Garantía Legal de Desistimiento & Baja Inmediata')}
-              </span>
-              <h3 className="text-lg sm:text-xl font-black text-white font-['Plus_Jakarta_Sans'] leading-tight">
-                {t('cancelTitle', 'Dar de Baja la Suscripción')}
-              </h3>
+
+            <p className="text-sm text-gray-200 leading-relaxed">{receipt.message}</p>
+
+            <div className="rounded-2xl bg-black/40 border border-white/15 p-4 space-y-2.5 text-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-gray-400">{t('cancelStatusLabel')}:</span>
+                <span className="font-bold text-emerald-300">{t('cancelNoFutureCharges')}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-gray-400">{t('cancelRefLabel')}:</span>
+                <span className="font-mono font-bold text-[#FEE685]">{receipt.reference}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-gray-400">{t('cancelDateLabel')}:</span>
+                <span className="font-mono text-xs text-gray-200">
+                  {new Date(receipt.timestamp).toLocaleString()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-gray-400">{t('cancelPlanLabel')}:</span>
+                <span className="font-semibold text-white text-right">{receipt.planLabel}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-gray-400">{t('cancelStripeSyncLabel')}:</span>
+                <span className="font-semibold text-sky-300">{t('cancelStripeDeactivated')}</span>
+              </div>
+            </div>
+
+            <div className="rounded-2xl bg-sky-950/40 border border-sky-400/30 p-4 text-xs text-sky-100 space-y-1">
+              <p className="font-bold text-sky-200">{t('cancelStripeConfirmTitle')}</p>
+              <p>{receipt.stripeNote}</p>
+              <p className="text-sky-200/80 pt-1">{t('cancelLegalReceiptNote')}</p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+              <a
+                href={stripePortalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-sm font-semibold transition-colors"
+              >
+                <ExternalLink className="w-4 h-4 text-[#FEE685]" />
+                {t('cancelStripePortalBtn')}
+              </a>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 px-4 py-3 rounded-xl bg-[#FEE685] hover:bg-amber-300 text-[#120D1C] font-bold text-sm transition-colors"
+              >
+                {t('cancelUnderstoodCloseBtn')}
+              </button>
             </div>
           </div>
-
-          <button
-            onClick={onClose}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all cursor-pointer shrink-0"
-            aria-label={t('cancelCloseAria', 'Cerrar modal de baja')}
-          >
-            <span className="material-symbols-outlined text-lg">close</span>
-          </button>
-        </div>
-
-        {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-4 text-xs">
-          {cancellationResult ? (
-            /* Success confirmation */
-            <div className="space-y-4 text-center animate-fadeIn py-2">
-              <div className="w-14 h-14 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-300 mx-auto flex items-center justify-center shadow-lg">
-                <span className="material-symbols-outlined text-3xl font-black">check_circle</span>
-              </div>
-
-              <div>
-                <h4 className="text-lg font-black text-white font-['Plus_Jakarta_Sans']">
-                  {t('cancelSuccessTitle', 'Baja Tramitada con Éxito')}
-                </h4>
-                <p className="text-xs text-emerald-200 mt-1 font-medium">
-                  {t('cancelSuccessDesc', 'Tu suscripción y cualquier renovación automática han sido canceladas de forma inmediata y definitiva.')}
-                </p>
-              </div>
-
-              {/* Legal Receipt Card */}
-              <div className="bg-[#041E30] rounded-2xl p-4 border border-[#38BDF8]/40 text-left space-y-2 font-mono text-[11px]">
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-[#BAE6FD]">{t('cancelStatusLabel', 'Estado')}:</span>
-                  <span className="text-emerald-400 font-bold uppercase">{t('cancelStatusValue', 'Cancelada • Sin Cargos Futuros')}</span>
-                </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-[#BAE6FD]">{t('cancelRefLabel', 'Referencia Legal de Baja')}:</span>
-                  <span className="text-amber-300 font-bold">{cancellationResult.reference}</span>
-                </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-[#BAE6FD]">{t('cancelDateLabel', 'Fecha y Hora')}:</span>
-                  <span className="text-white">{cancellationResult.timestamp}</span>
-                </div>
-                <div className="flex justify-between border-b border-white/10 pb-1.5">
-                  <span className="text-[#BAE6FD]">{t('cancelPlanLabel', 'Plan / Modalidad')}:</span>
-                  <span className="text-white">{cancellationResult.planCancelled}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#BAE6FD]">{t('cancelStripeSyncLabel', 'Sincronización Stripe')}:</span>
-                  <span className="text-emerald-300 font-bold">
-                    ✓ {cancellationResult.stripeCancelled
-                      ? t('cancelStripeDeactivated', 'Desactivada en Stripe')
-                      : t('cancelNoFutureCharges', 'Sin Cobros Futuros')}
-                  </span>
-                </div>
-              </div>
-
-              {/* Stripe Notice Box */}
-              <div className="bg-emerald-950/50 border border-emerald-400/50 rounded-2xl p-3 text-left space-y-1">
-                <div className="flex items-center gap-1.5 text-emerald-300 font-bold text-xs">
-                  <span className="material-symbols-outlined text-base">verified</span>
-                  <span>{t('cancelStripeConfirmTitle', 'Confirmación en Pasarela de Pagos Stripe')}</span>
-                </div>
-                <p className="text-[11px] text-emerald-100 leading-relaxed">
-                  {cancellationResult.stripeNote ||
-                    t('cancelStripeDefaultNote', 'Se ha notificado la cancelación a Stripe. La renovación automática queda interrumpida.')}
-                </p>
-              </div>
-
-              <p className="text-[11px] text-[#94A3B8] leading-relaxed">
-                {t('cancelLegalReceiptNote', 'Guarda tu código de referencia como comprobante legal de desistimiento.')}
-              </p>
-
-              <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                <a
-                  href={withStripeLocale('https://billing.stripe.com/', language)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 py-3 rounded-xl bg-[#635BFF]/30 hover:bg-[#635BFF]/50 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 border border-[#635BFF]/60 cursor-pointer transition-all"
-                >
-                  <span>{t('cancelStripePortalBtn', 'Portal Clientes Stripe')}</span>
-                  <span className="material-symbols-outlined text-sm">open_in_new</span>
-                </a>
-
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-xs uppercase tracking-wider shadow-lg cursor-pointer transition-all"
-                >
-                  {t('cancelUnderstoodCloseBtn', 'Entendido y Cerrar')}
-                </button>
-              </div>
+        ) : (
+          <form onSubmit={handleConfirmCancellation} className="space-y-5">
+            <div>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/30 text-[11px] font-bold uppercase tracking-widest text-[#FEE685] mb-2">
+                <ShieldCheck className="w-3.5 h-3.5" />
+                {t('cancelBadge')}
+              </span>
+              <h2 className="text-xl md:text-2xl font-bold text-white font-luxury pr-8">
+                {t('cancelTitle')}
+              </h2>
             </div>
-          ) : (
-            /* Active Form to cancel */
-            <form onSubmit={handleConfirmCancellation} className="space-y-4">
-              {/* Information Banner */}
-              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs leading-relaxed space-y-1.5">
-                <div className="flex items-center gap-1.5 font-bold text-rose-300">
-                  <span className="material-symbols-outlined text-base">verified_user</span>
-                  <span>{t('cancelRightTitle', 'Derecho a cancelar en cualquier momento')}</span>
+
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-1.5">
+              <p className="text-sm font-bold text-[#FEE685]">{t('cancelRightTitle')}</p>
+              <p className="text-xs text-gray-300 leading-relaxed">{t('cancelRightDesc')}</p>
+            </div>
+
+            <div className="rounded-2xl bg-sky-950/35 border border-sky-400/25 p-4 space-y-1.5">
+              <p className="text-xs font-bold text-sky-200">{t('cancelHowStripeTitle')}</p>
+              <p className="text-xs text-sky-100/80 leading-relaxed">{t('cancelHowStripeDesc')}</p>
+            </div>
+
+            <div className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-gray-400">{t('cancelServiceLabel')}:</span>
+                <span className="font-bold text-white">{getDetectedPlanDisplay()}</span>
+              </div>
+              {registeredEmail && (
+                <div className="flex items-center justify-between">
+                  <span className="text-gray-400">{t('cancelPhoneRegLabel')}</span>
+                  <span className="font-mono text-[#FEE685]">{registeredEmail}</span>
                 </div>
-                <p>
-                  {t('cancelRightDesc', 'Puedes dar de baja tu plan o prueba de 48 horas gratis con un solo clic de forma gratuita e inmediata.')}
-                </p>
-              </div>
+              )}
+            </div>
 
-              {/* Automatic Stripe Communication Notice */}
-              <div className="p-3 bg-sky-950/40 rounded-2xl border border-sky-400/40 text-[11px] text-[#BAE6FD] space-y-1">
-                <div className="flex items-center gap-1.5 font-bold text-sky-300">
-                  <span className="material-symbols-outlined text-base">sync_saved_locally</span>
-                  <span>{t('cancelHowStripeTitle', '¿Cómo funciona la baja con Stripe?')}</span>
-                </div>
-                <p className="leading-relaxed">
-                  {t('cancelHowStripeDesc', 'Al confirmar, la orden se comunica a Stripe para detener cualquier renovación y facturación automática.')}
-                </p>
-              </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-gray-200">
+                {t('cancelContactLabel')}
+              </label>
+              <input
+                type="email"
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                placeholder={t('cancelContactPlaceholder')}
+                className="w-full px-4 py-2.5 rounded-xl bg-black/45 border border-white/20 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#FEE685]"
+              />
+              <p className="text-[11px] text-gray-400">{t('cancelContactHint')}</p>
+            </div>
 
-              {/* Detected active service */}
-              <div className="p-3.5 bg-[#041E30] rounded-2xl border border-[#38BDF8]/40 flex items-center justify-between gap-2">
-                <div>
-                  <span className="text-[10px] text-[#7DD3FC] font-bold uppercase tracking-wider block font-mono">
-                    {t('cancelServiceLabel', 'Servicio / Plan a dar de baja')}:
-                  </span>
-                  <span className="text-sm font-black text-white font-['Plus_Jakarta_Sans']">
-                    {activePlan || t('cancelFallbackPlan', 'Suscripción StellaWay')}
-                  </span>
-                  {activePhone && (
-                    <span className="text-[11px] text-emerald-300 block font-mono">
-                      {t('cancelPhoneRegLabel', 'Email de prueba registrado:')} {activePhone}
-                    </span>
-                  )}
-                </div>
-                <span className="px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 text-[10px] font-bold border border-rose-500/30 uppercase shrink-0">
-                  {t('cancelActiveRenewal', 'Renovación Activa')}
-                </span>
-              </div>
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-gray-200">
+                {t('cancelReasonLabel')}
+              </label>
+              <select
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl bg-[#0e0a1a] border border-white/20 text-sm text-white focus:outline-none focus:border-[#FEE685]"
+              >
+                <option value="trial">{t('cancelReasonTrial')}</option>
+                <option value="not_needed">{t('cancelReasonNotNeeded')}</option>
+                <option value="price">{t('cancelReasonPrice')}</option>
+                <option value="tech">{t('cancelReasonTech')}</option>
+                <option value="other">{t('cancelReasonOther')}</option>
+              </select>
+            </div>
 
-              {/* Contact identification (Email) */}
-              <div>
-                <label className="block text-xs font-bold text-[#BAE6FD] mb-1">
-                  {t('cancelContactLabel', 'Email asociado a la suscripción o prueba')}
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={emailOrPhone}
-                  onChange={(e) => setEmailOrPhone(e.target.value)}
-                  placeholder={t('cancelContactPlaceholder', 'ejemplo@correo.com')}
-                  className="w-full bg-[#041E30] border border-[#38BDF8]/50 rounded-xl px-3.5 py-2.5 text-white text-xs font-bold focus:border-rose-400 outline-none"
-                />
-                <span className="text-[10px] text-[#94A3B8] mt-1 block">
-                  {t('cancelContactHint', 'Necesario para emitir tu justificante de baja oficial.')}
-                </span>
+            {errorMsg && (
+              <div className="flex items-center gap-2 rounded-xl bg-red-950/60 border border-red-400/40 px-4 py-2.5 text-xs text-red-200">
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+                <span>{errorMsg}</span>
               </div>
+            )}
 
-              {/* Reason (optional) */}
-              <div>
-                <label className="block text-xs font-bold text-[#BAE6FD] mb-1">
-                  {t('cancelReasonLabel', 'Motivo de la baja (opcional)')}
-                </label>
-                <select
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  className="w-full bg-[#041E30] border border-[#38BDF8]/50 rounded-xl px-3 py-2 text-white text-xs font-bold focus:border-rose-400 outline-none cursor-pointer"
-                >
-                  <option value="trial_completed">{t('cancelReasonTrial', 'Solo quería probar las 48 horas gratis')}</option>
-                  <option value="not_needed">{t('cancelReasonNotNeeded', 'Ya completé mi observación / eclipse')}</option>
-                  <option value="price">{t('cancelReasonPrice', 'Precio del servicio')}</option>
-                  <option value="technical">{t('cancelReasonTech', 'Problemas técnicos o de compatibilidad')}</option>
-                  <option value="other">{t('cancelReasonOther', 'Otro motivo')}</option>
-                </select>
-              </div>
+            <div className="text-[11px] text-gray-400 flex flex-wrap items-center gap-1">
+              <span>{t('cancelStripePortalHint1')}</span>
+              <a
+                href={stripePortalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-sky-300 hover:text-sky-200 underline inline-flex items-center gap-1"
+              >
+                {t('cancelStripePortalHintLink')}
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
 
-              {/* Direct Stripe Customer Portal Note */}
-              <div className="pt-1 text-[11px] text-[#94A3B8] space-y-1">
-                <p>
-                  {t('cancelStripePortalHint1', '¿Pagaste directamente en Stripe Checkout? También puedes gestionar facturas en el')}{' '}
-                  <a
-                    href={withStripeLocale('https://billing.stripe.com/', language)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-[#38BDF8] underline font-bold hover:text-white"
-                  >
-                    {t('cancelStripePortalHintLink', 'Portal Oficial de Clientes de Stripe')}
-                  </a>
-                  .
-                </p>
-                <p>
-                  {t('cancelSupportHint', 'Tramitación instantánea conforme a normativa europea de consumo.')}{' '}
-                  <a href="mailto:soporte@stellaway.app" className="text-[#38BDF8] font-mono font-bold underline">
-                    soporte@stellaway.app
-                  </a>
-                </p>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="flex-1 py-3 bg-white/10 hover:bg-white/20 text-white font-bold rounded-xl text-xs uppercase tracking-wider cursor-pointer transition-all order-2 sm:order-1"
-                >
-                  {t('cancelKeepBtn', 'Mantener Suscripción')}
-                </button>
-
-                <button
-                  type="submit"
-                  disabled={isProcessing}
-                  className="flex-1 py-3 bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-rose-900/50 transition-all border border-rose-400/50 disabled:opacity-50 order-1 sm:order-2"
-                >
-                  {isProcessing ? (
-                    <>
-                      <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>{t('cancelSubmittingBtn', 'Tramitando baja...')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <span className="material-symbols-outlined text-base">cancel</span>
-                      <span>{t('cancelConfirmBtn', 'Confirmar Baja Definitiva')}</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
+            <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex-1 px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-sm font-semibold text-white transition-colors"
+              >
+                {t('cancelKeepBtn')}
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-red-600/90 hover:bg-red-500 disabled:opacity-60 text-white text-sm font-bold transition-colors"
+              >
+                {submitting && <RefreshCw className="w-4 h-4 animate-spin" />}
+                {submitting ? t('cancelSubmittingBtn') : t('cancelConfirmBtn')}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

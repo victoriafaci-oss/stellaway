@@ -1,5 +1,5 @@
 import binocularsImg from '../assets/images/shop_binoculars_astro_1795767976022.jpg';
-import telescopeBeginnerImg from '../assets/images/shop_telescope_beginner_1795767977603.jpg';
+import telescopeBeginnerImg from '../assets/images/shop_telescope_beginner_1795943822279.jpg';
 import telescopeProImg from '../assets/images/shop_telescope_pro_astro_1795767978207.jpg';
 import starTrackerImg from '../assets/images/shop_star_tracker_photo_1795767977498.jpg';
 import eclipseAccImg from '../assets/images/shop_eclipse_accessories_1795767978297.jpg';

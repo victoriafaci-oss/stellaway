@@ -10,6 +10,8 @@ interface InstallPromptModalProps {
   planName?: string;
 }
 
+type IOSBrowserKind = 'safari' | 'chrome' | 'edge' | 'firefox' | 'inapp';
+
 export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
   isOpen,
   onClose,
@@ -19,15 +21,46 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
 }) => {
   const { t } = useLanguage();
   const [isIOS, setIsIOS] = useState<boolean>(false);
+  const [iosBrowser, setIosBrowser] = useState<IOSBrowserKind>('safari');
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
   const [manualGuideOpen, setManualGuideOpen] = useState<boolean>(false);
   const [installSuccess, setInstallSuccess] = useState<boolean>(false);
+  const [copiedLink, setCopiedLink] = useState<boolean>(false);
+  const [showSharePointer, setShowSharePointer] = useState<boolean>(false);
+  const [guidePlatform, setGuidePlatform] = useState<'ios' | 'android'>('android');
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const ua = window.navigator.userAgent;
-      const isIosDevice = /iPhone|iPad|iPod/i.test(ua);
+      const ua = window.navigator.userAgent || '';
+      const isIosDevice =
+        /iPhone|iPad|iPod/i.test(ua) ||
+        (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
       setIsIOS(isIosDevice);
+      setGuidePlatform(isIosDevice ? 'ios' : 'android');
+
+      if (isIosDevice) {
+        const isKnownInApp =
+          /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line|MicroMessenger|Telegram|Snapchat|Twitter|TikTok|BytedanceWebview|GSA\/|LinkedInApp/i.test(
+            ua
+          );
+        const isChrome = /CriOS/i.test(ua);
+        const isEdge = /EdgiOS/i.test(ua);
+        const isFirefox = /FxiOS/i.test(ua);
+        const hasSafariToken = /Safari/i.test(ua);
+
+        if (isKnownInApp || (!hasSafariToken && !isChrome && !isEdge && !isFirefox)) {
+          setIosBrowser('inapp');
+        } else if (isChrome) {
+          setIosBrowser('chrome');
+        } else if (isEdge) {
+          setIosBrowser('edge');
+        } else if (isFirefox) {
+          setIosBrowser('firefox');
+        } else {
+          setIosBrowser('safari');
+        }
+      }
+
       const standaloneMode =
         window.matchMedia?.('(display-mode: standalone)').matches ||
         window.matchMedia?.('(display-mode: fullscreen)').matches ||
@@ -62,6 +95,104 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
     // If deferredPrompt is unavailable or was already used/dismissed, reveal guided steps
     setManualGuideOpen(true);
   };
+
+  const handleCopyAppUrl = async () => {
+    const cleanUrl = `${window.location.origin}/`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(cleanUrl);
+      } else {
+        const input = document.createElement('input');
+        input.value = cleanUrl;
+        document.body.appendChild(input);
+        input.select();
+        document.execCommand('copy');
+        document.body.removeChild(input);
+      }
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 3000);
+    } catch {
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 3000);
+    }
+  };
+
+  if (showSharePointer) {
+    const isTopBarBrowser = isIOS && (iosBrowser === 'chrome' || iosBrowser === 'edge' || iosBrowser === 'firefox');
+    return (
+      <div
+        className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-[2px] flex flex-col justify-between p-4 pointer-events-auto"
+        onClick={() => setShowSharePointer(false)}
+      >
+        {isTopBarBrowser ? (
+          <div className="flex flex-col items-end pt-[env(safe-area-inset-top)] animate-fade-in">
+            <div className="mr-3 mb-1 text-amber-300 animate-bounce flex items-center gap-1 font-bold text-xs">
+              <span>{t('installIosPointerTapHere', 'Pulsa aquí (Compartir)')}</span>
+              <span className="material-symbols-outlined text-2xl">north</span>
+            </div>
+            <div
+              className="w-full max-w-sm rounded-2xl bg-[#1A0E2E] border-2 border-[#F0DEAA] p-4 text-white shadow-2xl space-y-2"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <p className="text-xs font-bold text-[#F0DEAA]">
+                1. {t('installIosChromeStep1', 'Toca el botón Compartir arriba a la derecha (junto a la dirección web)')}
+              </p>
+              <p className="text-xs text-white/90">
+                2. {t('installIosStep2', 'Baja un poco en el menú y pulsa «Añadir a la pantalla de inicio»')} ➕
+              </p>
+              <p className="text-xs text-white/90">
+                3. {t('installIosStep3', 'Pulsa «Añadir» (arriba a la derecha). Verás la estrella dorada en tu pantalla.')}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSharePointer(false);
+                  onClose();
+                }}
+                className="w-full mt-2 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+              >
+                {t('landingLegalCloseBtn', 'Cerrar')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div />
+            <div className="flex flex-col items-center pb-[calc(0.5rem+env(safe-area-inset-bottom))] animate-fade-in">
+              <div
+                className="w-full max-w-sm rounded-2xl bg-[#1A0E2E] border-2 border-[#F0DEAA] p-4 text-white shadow-2xl space-y-2 mb-2"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <p className="text-xs font-bold text-[#F0DEAA]">
+                  1. {t('installIosStep1', 'Toca el botón Compartir en la barra inferior de Safari')}
+                </p>
+                <p className="text-xs text-white/90">
+                  2. {t('installIosStep2', 'Baja un poco en el menú y pulsa «Añadir a la pantalla de inicio»')} ➕
+                </p>
+                <p className="text-xs text-white/90">
+                  3. {t('installIosStep3', 'Pulsa «Añadir» (arriba a la derecha). Verás la estrella dorada en tu pantalla.')}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowSharePointer(false);
+                    onClose();
+                  }}
+                  className="w-full mt-2 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
+                >
+                  {t('landingLegalCloseBtn', 'Cerrar')}
+                </button>
+              </div>
+              <div className="text-amber-300 animate-bounce flex flex-col items-center font-extrabold text-xs">
+                <span>{t('installIosPointerTapHere', 'Pulsa aquí abajo (Compartir)')}</span>
+                <span className="material-symbols-outlined text-3xl">south</span>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3.5 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in overflow-y-auto">
@@ -161,8 +292,8 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
           </div>
         )}
 
-        {/* PRIMARY ACTION BUTTON: Prominent Install Button with Star & Orbit Icon */}
-        {!installSuccess && !isStandalone && (
+        {/* PRIMARY ACTION BUTTON: Only shown on Android/Desktop where 1-tap native install exists */}
+        {!installSuccess && !isStandalone && !isIOS && guidePlatform === 'android' && (
           <div className="mb-4">
             <button
               onClick={handleNativeInstall}
@@ -186,9 +317,7 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
                 </svg>
               </div>
               <span className="font-extrabold tracking-wide">
-                {isIOS
-                  ? t('installButtonNativeIos', 'Poner Icono en Mi Teléfono')
-                  : t('installButtonNative', 'Instalar Icono en Pantalla')}
+                {t('installButtonNative', 'Instalar Icono en Pantalla')}
               </span>
             </button>
           </div>
@@ -201,61 +330,225 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
           </div>
         )}
 
-        {/* Step-by-step instructions based on device (visible immediately on iOS or when user clicks on Android) */}
-        {!isStandalone && (isIOS || manualGuideOpen || !deferredPrompt) && (
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-4 mb-4 text-left animate-fadeIn">
-            {isIOS ? (
+        {/* Step-by-step instructions based on device (with switcher so iPhone guide is always viewable) */}
+        {!isStandalone && (
+          <div className="space-y-3 mb-4 text-left animate-fadeIn">
+            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white/10 border border-white/15">
+              <button
+                type="button"
+                onClick={() => setGuidePlatform('ios')}
+                className={`py-2 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  guidePlatform === 'ios'
+                    ? 'bg-[#FEE685] text-[#120822] shadow-sm'
+                    : 'text-white/80 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">phone_iphone</span>
+                <span>iPhone / Safari</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setGuidePlatform('android')}
+                className={`py-2 px-2.5 rounded-lg text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  guidePlatform === 'android'
+                    ? 'bg-[#38BDF8] text-[#082F49] shadow-sm'
+                    : 'text-white/80 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <span className="material-symbols-outlined text-sm">phone_android</span>
+                <span>Android / Chrome</span>
+              </button>
+            </div>
+
+            {guidePlatform === 'ios' ? (
               <>
-                <div className="text-[11px] font-bold text-[#F0DEAA] uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-sm">phone_iphone</span>
-                  <span>{t('installIosTitle', 'En iPhone / iPad (Safari):')}</span>
-                </div>
-                <ol className="space-y-2 text-xs text-white/85">
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-                    <span>
-                      {t('installIosStep1', 'Toca el botón Compartir en la barra inferior de Safari')}{' '}
-                      <span className="inline-block px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">
-                        <span className="material-symbols-outlined text-xs align-middle">ios_share</span> {t('installShareBtnText', 'Compartir')}
+                {/* Special Alert if opened inside WhatsApp / Instagram / Gmail in-app browser on iPhone */}
+                {iosBrowser === 'inapp' && (
+                  <div className="bg-amber-500/15 border-2 border-amber-400/70 rounded-2xl p-4 space-y-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <span className="material-symbols-outlined text-amber-300 text-xl shrink-0 mt-0.5">warning</span>
+                      <div>
+                        <p className="text-xs font-extrabold text-amber-200">
+                          {t('installIosInAppTitle', 'Estás abriendo StellaWay dentro de otra app (WhatsApp, etc.)')}
+                        </p>
+                        <p className="text-xs text-white/85 mt-1 leading-relaxed">
+                          {t(
+                            'installIosInAppDesc',
+                            'En iPhone, Apple no permite crear el icono desde dentro de WhatsApp. Primero toca el icono de brújula (Safari) abajo a la derecha, o copia el enlace y ábrelo en Safari:'
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyAppUrl}
+                      className="w-full py-2.5 px-4 rounded-xl bg-amber-300 hover:bg-amber-200 text-[#120822] font-extrabold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-base">
+                        {copiedLink ? 'check_circle' : 'content_copy'}
                       </span>
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-                    <span>
-                      {t('installIosStep2', 'Baja un poco en el menú y pulsa «Añadir a la pantalla de inicio»')}{' '}
-                      <span className="inline-block px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">➕</span>
-                    </span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-                    <span>
-                      {t('installIosStep3', 'Pulsa «Añadir» (arriba a la derecha). Verás la estrella dorada en tu pantalla.')}
-                    </span>
-                  </li>
-                </ol>
+                      <span>
+                        {copiedLink
+                          ? t('installIosCopiedLink', '✓ Enlace copiado — Pégalo en Safari')
+                          : t('installIosCopyForSafari', 'Copiar enlace para abrir en Safari')}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {/* iPhone / iPad Guided Steps */}
+                <div className="bg-white/5 border border-white/15 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[11px] font-bold text-[#F0DEAA] uppercase tracking-wider flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-sm">phone_iphone</span>
+                      <span>
+                        {iosBrowser === 'chrome' || iosBrowser === 'edge' || iosBrowser === 'firefox'
+                          ? t('installIosChromeTitle', 'En iPhone / iPad (Chrome o navegador):')
+                          : t('installIosTitle', 'En iPhone / iPad (Safari):')}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-white/70 leading-relaxed">
+                    {t(
+                      'installIosAppleNote',
+                      'En iPhone, Apple no permite instalación automática con un botón; se añade en 3 pasos desde el menú Compartir:'
+                    )}
+                  </p>
+
+                  {iosBrowser === 'chrome' || iosBrowser === 'edge' || iosBrowser === 'firefox' ? (
+                    <ol className="space-y-2.5 text-xs text-white/90">
+                      <li className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
+                        <span>
+                          {t('installIosChromeStep1', 'Toca el botón Compartir arriba a la derecha (junto a la dirección web)')}{' '}
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px] align-middle">
+                            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 stroke-current" fill="none" strokeWidth="2">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0-12l-4 4m4-4l4 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
+                            </svg>
+                            {t('installShareBtnText', 'Compartir')}
+                          </span>
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
+                        <span>
+                          {t('installIosStep2', 'Baja un poco en el menú y pulsa «Añadir a la pantalla de inicio»')}{' '}
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">➕</span>
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">3</span>
+                        <span>
+                          {t('installIosStep3', 'Pulsa «Añadir» (arriba a la derecha). Verás la estrella dorada en tu pantalla.')}
+                        </span>
+                      </li>
+                    </ol>
+                  ) : (
+                    <ol className="space-y-2.5 text-xs text-white/90">
+                      <li className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
+                        <span>
+                          {t('installIosStep1', 'Toca el botón Compartir en la barra inferior de Safari')}{' '}
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-400/20 border border-sky-300/40 text-sky-200 font-mono text-[10px] align-middle">
+                            <svg viewBox="0 0 24 24" className="w-3.5 h-3.5 stroke-current" fill="none" strokeWidth="2.2">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0-12l-4 4m4-4l4 4M5 12v7a2 2 0 002 2h10a2 2 0 002-2v-7" />
+                            </svg>
+                            {t('installShareBtnText', 'Compartir')}
+                          </span>
+                          <span className="block text-[11px] text-white/60 mt-0.5">
+                            {t('installIosStep1Hint', '(Si usas la barra compacta de iOS reciente, toca antes ••• junto a la dirección)')}
+                          </span>
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
+                        <span>
+                          {t('installIosStep2', 'Baja un poco en el menú y pulsa «Añadir a la pantalla de inicio»')}{' '}
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-white/15 text-white font-mono text-[10px]">➕</span>
+                          <span className="block text-[11px] text-white/60 mt-0.5">
+                            {t('installIosStep2Hint', '(Si no aparece arriba, desliza hacia abajo o pulsa «Más»)')}
+                          </span>
+                        </span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/25 text-[#F0DEAA] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">3</span>
+                        <span>
+                          {t('installIosStep3', 'Pulsa «Añadir» (arriba a la derecha). Verás la estrella dorada en tu pantalla.')}
+                        </span>
+                      </li>
+                    </ol>
+                  )}
+
+                  {iosBrowser !== 'inapp' && (
+                    <div className="pt-2 border-t border-white/10 space-y-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowSharePointer(true)}
+                        className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#FEE685] via-[#F0DEAA] to-[#E5B54F] text-[#120822] font-extrabold text-xs flex items-center justify-center gap-2 hover:brightness-110 transition-all cursor-pointer shadow-md"
+                      >
+                        <span className="material-symbols-outlined text-base">touch_app</span>
+                        <span>{t('installIosPointShareBtn', 'Señalar el botón Compartir en mi iPhone')}</span>
+                      </button>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-white/60">
+                          {iosBrowser === 'safari'
+                            ? t('installIosCopyHint', '¿Prefieres copiar el enlace?')
+                            : t('installIosTrySafariHint', '¿No aparece la opción? Ábrelo en Safari:')}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyAppUrl}
+                          className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-[#F0DEAA] text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                        >
+                          <span className="material-symbols-outlined text-sm">
+                            {copiedLink ? 'check' : 'content_copy'}
+                          </span>
+                          <span>
+                            {copiedLink
+                              ? t('installIosCopiedShort', '¡Copiado!')
+                              : t('installIosCopyBtn', 'Copiar enlace')}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </>
             ) : (
-              <>
-                <div className="text-[11px] font-bold text-[#38BDF8] uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-sm">phone_android</span>
-                  <span>{t('installAndroidTitle', 'En tu teléfono (Chrome o navegador):')}</span>
+              <div className="space-y-3">
+                <div className="bg-white/5 border border-white/10 rounded-2xl p-4">
+                  <div className="text-[11px] font-bold text-[#38BDF8] uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-sm">phone_android</span>
+                    <span>{t('installAndroidTitle', 'En tu teléfono (Chrome o navegador):')}</span>
+                  </div>
+                  <ol className="space-y-2 text-xs text-white/85">
+                    <li className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#38BDF8]/25 text-[#38BDF8] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
+                      <span>{t('installAndroidStep1', 'Toca los tres puntos ⋮ arriba a la derecha en el navegador.')}</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#38BDF8]/25 text-[#38BDF8] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
+                      <span>{t('installAndroidStep2', 'Selecciona «Instalar aplicación» o «Añadir a pantalla de inicio».')}</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#38BDF8]/25 text-[#38BDF8] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">3</span>
+                      <span>{t('installAndroidStep3', 'Confirma pulsando «Instalar». ¡Aparecerá el icono de la estrella dorada!')}</span>
+                    </li>
+                  </ol>
                 </div>
-                <ol className="space-y-2 text-xs text-white/85">
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#38BDF8]/25 text-[#38BDF8] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">1</span>
-                    <span>{t('installAndroidStep1', 'Toca los tres puntos ⋮ arriba a la derecha en el navegador.')}</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#38BDF8]/25 text-[#38BDF8] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">2</span>
-                    <span>{t('installAndroidStep2', 'Selecciona «Instalar aplicación» o «Añadir a pantalla de inicio».')}</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#38BDF8]/25 text-[#38BDF8] font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">3</span>
-                    <span>{t('installAndroidStep3', 'Confirma pulsando «Instalar». ¡Aparecerá el icono de la estrella dorada!')}</span>
-                  </li>
-                </ol>
-              </>
+
+                <div className="p-3.5 rounded-2xl bg-amber-400/15 border border-amber-300/45 text-amber-100 text-xs font-semibold leading-relaxed flex items-start gap-2.5">
+                  <span className="material-symbols-outlined text-amber-300 text-lg shrink-0 mt-0.5">phone_iphone</span>
+                  <span>
+                    {t(
+                      'installIosBannerNotice',
+                      '¿Tienes iPhone? En Apple se añade desde Safari: toca Compartir (□↑) → «Añadir a la pantalla de inicio» → «Añadir».'
+                    )}
+                  </span>
+                </div>
+              </div>
             )}
           </div>
         )}

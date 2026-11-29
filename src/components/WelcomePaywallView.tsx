@@ -636,19 +636,42 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                 </button>
               </div>
             ) : (
-              <a
-                href="#planes-pago"
-                className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-[0_0_28px_rgba(252,211,77,0.28)] cursor-pointer transition-colors text-center whitespace-nowrap"
-              >
-                <span className="material-symbols-outlined text-lg">lock_open</span>
-                <span>{t('welcomeBtnUnlock', 'Desbloquear Acceso Completo')}</span>
-              </a>
+              <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onTriggerInstall) {
+                      onTriggerInstall();
+                    } else {
+                      window.dispatchEvent(new CustomEvent('open-install-modal'));
+                    }
+                  }}
+                  className="w-full sm:w-auto px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/40 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
+                  title={t('welcomeInstallStarTitle', 'Poner icono con estrella y círculo en la pantalla de inicio')}
+                >
+                  <span className="material-symbols-outlined text-base">install_mobile</span>
+                  <span>{t('welcomeInstallMobileBtn', 'Instalar en Móvil')}</span>
+                </button>
+                <a
+                  href="#planes-pago"
+                  className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-[0_0_28px_rgba(252,211,77,0.28)] cursor-pointer transition-colors text-center whitespace-nowrap"
+                >
+                  <span className="material-symbols-outlined text-lg">lock_open</span>
+                  <span>{t('welcomeBtnUnlock', 'Desbloquear Acceso Completo')}</span>
+                </a>
+              </div>
             )}
             <span className="text-xs text-slate-300 font-medium">
               {hasAccess
                 ? t('welcomeStatusActive', '✓ Acceso Activo Desbloqueado')
                 : t('welcomeStatusLocked', 'Requiere activar 48h Gratis o Suscripción')}
             </span>
+            <div className="px-3 py-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-100 text-[11px] font-semibold text-left max-w-xs leading-snug flex items-start gap-2">
+              <span className="material-symbols-outlined text-amber-300 text-sm shrink-0 mt-0.5">phone_iphone</span>
+              <span>
+                {t('installIosShortNotice', 'iPhone: abre en Safari → pulsa Compartir → «Añadir a la pantalla de inicio»')}
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -1053,6 +1076,16 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                     </button>
                   </div>
 
+                  <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-100 text-xs font-semibold leading-relaxed max-w-md mx-auto flex items-start gap-2 text-left">
+                    <span className="material-symbols-outlined text-amber-300 text-base shrink-0 mt-0.5">phone_iphone</span>
+                    <span>
+                      {t(
+                        'installIosBannerNotice',
+                        '¿Tienes iPhone? En Apple se añade desde Safari: toca Compartir (□↑) → «Añadir a la pantalla de inicio» → «Añadir».'
+                      )}
+                    </span>
+                  </div>
+
                   <div>
                     <button
                       type="button"
@@ -1333,6 +1366,16 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                       </div>
                       <span>{t('welcomeInstallIconPhoneBtn', 'Poner Icono en Pantalla de mi Teléfono')}</span>
                     </button>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-100 text-xs font-semibold leading-relaxed max-w-md mx-auto flex items-start gap-2 text-left">
+                    <span className="material-symbols-outlined text-amber-300 text-base shrink-0 mt-0.5">phone_iphone</span>
+                    <span>
+                      {t(
+                        'installIosBannerNotice',
+                        '¿Tienes iPhone? En Apple se añade desde Safari: toca Compartir (□↑) → «Añadir a la pantalla de inicio» → «Añadir».'
+                      )}
+                    </span>
                   </div>
 
                   <div>

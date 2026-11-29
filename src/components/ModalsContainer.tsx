@@ -660,6 +660,26 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                     </span>
                   </div>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    closeModal();
+                    window.dispatchEvent(new CustomEvent('open-install-modal'));
+                  }}
+                  className="w-full p-3.5 rounded-2xl bg-gradient-to-r from-[#24153F] to-[#170E28] hover:from-[#321C58] hover:to-[#24153F] text-[#FEE685] border border-[#D4AF37] font-extrabold text-xs flex flex-col gap-1.5 transition-all cursor-pointer shadow-md text-left"
+                >
+                  <div className="flex items-center justify-between gap-2 w-full">
+                    <span className="flex items-center gap-2">
+                      <span className="material-symbols-outlined text-lg">install_mobile</span>
+                      <span>{t('mcQuickInstallTitle', 'Instalar StellaWay en el Móvil')}</span>
+                    </span>
+                    <span className="material-symbols-outlined text-base">arrow_forward</span>
+                  </div>
+                  <span className="text-[11px] font-semibold text-amber-100/90 leading-snug">
+                    {t('installIosShortNotice', 'iPhone: abre en Safari → pulsa Compartir → «Añadir a la pantalla de inicio»')}
+                  </span>
+                </button>
               </div>
             )}
 
@@ -952,6 +972,9 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-amber-900/80 font-bold truncate">{t('mcQuickInstallDesc', 'Añadir icono a la pantalla de inicio')}</p>
+                <p className="text-[10px] text-amber-950 font-extrabold mt-0.5 leading-snug">
+                  {t('installIosShortNotice', 'iPhone: abre en Safari → pulsa Compartir → «Añadir a la pantalla de inicio»')}
+                </p>
               </div>
               <span className="material-symbols-outlined text-amber-800 text-base shrink-0">arrow_forward</span>
             </button>

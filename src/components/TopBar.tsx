@@ -53,7 +53,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     !(activeTab === 'welcome' && shouldSkipLanding() && !hasAppAccess());
 
   return (
-    <div className="w-full bg-[#130B22]/95 backdrop-blur-xl border-b border-[#FEE685]/20 px-2 sm:px-4 md:px-6 py-2 sm:py-2.5 flex items-center justify-between sticky top-0 z-30 shadow-lg shadow-black/40">
+    <div className="w-full bg-[#130B22]/95 backdrop-blur-xl border-b border-[#FEE685]/20 px-2 sm:px-4 md:px-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 sm:pt-[calc(0.625rem+env(safe-area-inset-top))] sm:pb-2.5 flex items-center justify-between sticky top-0 z-30 shadow-lg shadow-black/40">
       {/* Left Area: Unified 3-Bars Menu Button + (Atrás on Subpages) */}
       <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 z-10">
         {/* Unified Menu Button (Las 3 barras) */}

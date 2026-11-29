@@ -343,33 +343,43 @@ export default function App() {
   // Landing page renders standalone (no nav/topbar)
   if (activeTab === 'landing') {
     return (
-      <LandingPageV2
-        nightVision={nightVision}
-        setNightVision={setNightVision}
-        onOpenShop={() => {
-          if (hasAppAccess()) {
-            setTabHistory(['landing', 'dashboard', 'shop']);
-            setActiveTab('shop');
-          } else {
-            setTabHistory(['welcome']);
-            setActiveTab('welcome');
-          }
-          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-        }}
-        onEnterApp={() => {
-          if (hasAppAccess()) {
-            setActiveTab('dashboard');
-            setTabHistory(['dashboard']);
-          } else {
-            setActiveTab('welcome');
-            setTabHistory(['welcome']);
-          }
-          window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-          setTimeout(() => {
+      <>
+        <LandingPageV2
+          nightVision={nightVision}
+          setNightVision={setNightVision}
+          onOpenInstall={() => setShowInstallModal(true)}
+          onOpenShop={() => {
+            if (hasAppAccess()) {
+              setTabHistory(['landing', 'dashboard', 'shop']);
+              setActiveTab('shop');
+            } else {
+              setTabHistory(['welcome']);
+              setActiveTab('welcome');
+            }
             window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-          }, 20);
-        }}
-      />
+          }}
+          onEnterApp={() => {
+            if (hasAppAccess()) {
+              setActiveTab('dashboard');
+              setTabHistory(['dashboard']);
+            } else {
+              setActiveTab('welcome');
+              setTabHistory(['welcome']);
+            }
+            window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            setTimeout(() => {
+              window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+            }, 20);
+          }}
+        />
+        <InstallPromptModal
+          isOpen={showInstallModal}
+          onClose={() => setShowInstallModal(false)}
+          deferredPrompt={deferredInstallPrompt}
+          isAfterPayment={isAfterPayment}
+          planName={activePlanName}
+        />
+      </>
     );
   }
 

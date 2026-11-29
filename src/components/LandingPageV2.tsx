@@ -13,6 +13,7 @@ import eclipseTotalImg from '../assets/images/eclipse_total_2026_1787656886887.j
 interface LandingPageV2Props {
   onEnterApp: () => void;
   onOpenShop?: () => void;
+  onOpenInstall?: () => void;
   nightVision?: boolean;
   setNightVision?: React.Dispatch<React.SetStateAction<boolean>>;
 }
@@ -283,6 +284,7 @@ type ZoneFilter = 'all' | 'starlight' | 'darksky' | 'auroras';
 export const LandingPageV2: React.FC<LandingPageV2Props> = ({
   onEnterApp,
   onOpenShop,
+  onOpenInstall,
   nightVision: propNightVision,
   setNightVision: propSetNightVision,
 }) => {
@@ -425,7 +427,7 @@ export const LandingPageV2: React.FC<LandingPageV2Props> = ({
       <ScrollParallaxStarfield isNightVision={isNightVision} />
 
       {/* ═══════════════════ TOP BAR (Strict 3-Zone Contract) ═══════════════════ */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#06080F]/85 backdrop-blur-xl">
+      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#06080F]/85 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
         <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Brand wordmark */}
           <a href="#top" className="shrink-0 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 rounded-lg">
@@ -593,7 +595,7 @@ export const LandingPageV2: React.FC<LandingPageV2Props> = ({
           </div>
 
           {/* Centered Large Primary CTA */}
-          <div className="w-full flex justify-center mt-2 mb-10">
+          <div className="w-full flex flex-col items-center gap-3 mt-2 mb-10">
             <button
               type="button"
               onClick={onEnterApp}
@@ -610,6 +612,36 @@ export const LandingPageV2: React.FC<LandingPageV2Props> = ({
                 className="relative z-10 transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:translate-x-1"
               >
                 →
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenInstall) {
+                  onOpenInstall();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-install-modal'));
+                }
+              }}
+              className="text-xs font-semibold text-amber-200/85 hover:text-amber-200 flex items-center gap-1.5 transition-colors cursor-pointer underline underline-offset-4"
+            >
+              <span className="material-symbols-outlined text-sm">install_mobile</span>
+              <span>{t('installHeroLink', 'Cómo poner el icono en tu iPhone o Android')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (onOpenInstall) {
+                  onOpenInstall();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-install-modal'));
+                }
+              }}
+              className="px-3.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/20 border border-amber-300/40 text-amber-100 text-[11px] sm:text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer text-center max-w-md"
+            >
+              <span className="material-symbols-outlined text-amber-300 text-sm shrink-0">phone_iphone</span>
+              <span>
+                {t('installIosShortNotice', 'iPhone: abre en Safari → pulsa Compartir → «Añadir a la pantalla de inicio»')}
               </span>
             </button>
           </div>
@@ -1327,6 +1359,19 @@ export const LandingPageV2: React.FC<LandingPageV2Props> = ({
             </div>
 
             <div className="flex flex-wrap items-center justify-center md:justify-end gap-x-6 gap-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (onOpenInstall) {
+                    onOpenInstall();
+                  } else {
+                    window.dispatchEvent(new CustomEvent('open-install-modal'));
+                  }
+                }}
+                className="text-amber-200/90 hover:text-amber-300 transition-colors underline underline-offset-4 cursor-pointer whitespace-nowrap"
+              >
+                {t('installAppMobileBtn', 'Instalar App en Móvil')}
+              </button>
               <a
                 href="/terminos.html"
                 onClick={(e) => {
