@@ -83,6 +83,8 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
   const [trialLastName, setTrialLastName] = useState('');
   const [trialEmailInput, setTrialEmailInput] = useState('');
   const [emailCodeInput, setEmailCodeInput] = useState('');
+  const [trialChallengeToken, setTrialChallengeToken] = useState('');
+  const [isTrialSubmitting, setIsTrialSubmitting] = useState(false);
   const [emailSentStep, setEmailSentStep] = useState(false);
   const [trialErrorMsg, setTrialErrorMsg] = useState('');
   const [registeredTrialEmail, setRegisteredTrialEmail] = useState<string | null>(null);
@@ -374,7 +376,7 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                       <div className="space-y-2">
                         {!emailSentStep ? (
                           <form
-                            onSubmit={(e) => {
+                            onSubmit={async (e) => {
                               e.preventDefault();
                               setTrialErrorMsg('');
                               const cleanFirst = trialFirstName.trim();
@@ -400,13 +402,34 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                                 return;
                               }
 
-                              fetch('/api/verify-trial-email', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({ firstName: cleanFirst, lastName: cleanLast, email: cleanEmail, language }),
-                              }).catch(() => {});
+                              setIsTrialSubmitting(true);
+                              try {
+                                localStorage.setItem('stellaway_user_email', cleanEmail);
+                                localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
 
-                              setEmailSentStep(true);
+                                const res = await fetch('/api/verify-trial-email', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ firstName: cleanFirst, lastName: cleanLast, email: cleanEmail, language }),
+                                });
+                                const data = await res.json();
+
+                                if (res.ok && data?.emailOtpUnavailable) {
+                                  window.location.href = data.stripeTrialUrl || withStripeLocale('https://buy.stripe.com/dRmcN7a3J5YTdZpcoV1ZS06', language);
+                                  return;
+                                }
+
+                                if (res.ok && data?.codeSent && data?.challengeToken) {
+                                  setTrialChallengeToken(data.challengeToken);
+                                  setEmailSentStep(true);
+                                } else {
+                                  setTrialErrorMsg(data?.error || t('welcomeErrSendEmail', 'No se pudo enviar el código de verificación. Prueba directamente con Stripe (0,00 €).'));
+                                }
+                              } catch {
+                                setTrialErrorMsg(t('welcomeErrSendEmail', 'Error de conexión al enviar el código. Utiliza Stripe (0,00 €).'));
+                              } finally {
+                                setIsTrialSubmitting(false);
+                              }
                             }}
                             className="space-y-2"
                           >
@@ -462,55 +485,76 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                                 />
                                 <button
                                   type="submit"
-                                  className="px-4 py-2 bg-[#0284C7] hover:bg-[#0369A1] text-white font-black rounded-xl text-xs uppercase cursor-pointer transition-all shrink-0 shadow-md"
+                                  disabled={isTrialSubmitting}
+                                  className="px-4 py-2 bg-[#0284C7] hover:bg-[#0369A1] text-white font-black rounded-xl text-xs uppercase cursor-pointer transition-all shrink-0 shadow-md disabled:opacity-50"
                                 >
-                                  {t('mcPlan48BtnSend', 'Enviar Código')}
+                                  {isTrialSubmitting ? t('welcomeVerifying', 'Verificando...') : t('mcPlan48BtnSend', 'Activar 48h')}
                                 </button>
                               </div>
                             </div>
                           </form>
                         ) : (
                           <form
-                            onSubmit={(e) => {
+                            onSubmit={async (e) => {
                               e.preventDefault();
+                              setTrialErrorMsg('');
                               const cleanFirst = trialFirstName.trim();
                               const cleanLast = trialLastName.trim();
                               const cleanEmail = trialEmailInput.trim().toLowerCase();
-                              const trialExpiresAt = Date.now() + 172800000;
+                              const cleanCode = emailCodeInput.trim();
 
-                              persistAppAccess({
-                                planId: 'free2days',
-                                email: cleanEmail,
-                                name: `${cleanFirst} ${cleanLast}`.trim(),
-                                trialExpiresAt,
-                                provider: 'StellaWay 48h Trial',
-                              });
-
-                              if (user) {
-                                saveUserProfileData({
-                                  subscriptionPlan: 'free2days',
-                                  accessActive: true,
-                                  trialEmail: cleanEmail,
-                                  trialExpiresAt,
-                                  paymentProvider: 'StellaWay 48h Trial',
-                                }).catch(() => {});
+                              if (cleanCode.length < 4 || !trialChallengeToken) {
+                                setTrialErrorMsg(t('welcomeErrCodeLength', 'Introduce el código de verificación enviado a tu correo electrónico.'));
+                                return;
                               }
 
-                              fetch('/api/verify-trial-email', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  firstName: cleanFirst,
-                                  lastName: cleanLast,
-                                  email: cleanEmail,
-                                  code: emailCodeInput,
-                                  language,
-                                }),
-                              }).catch(() => {});
+                              setIsTrialSubmitting(true);
+                              try {
+                                const res = await fetch('/api/verify-trial-email', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({
+                                    firstName: cleanFirst,
+                                    lastName: cleanLast,
+                                    email: cleanEmail,
+                                    code: cleanCode,
+                                    challengeToken: trialChallengeToken,
+                                    language,
+                                  }),
+                                });
+                                const data = await res.json();
+                                if (res.ok && data?.verified === true) {
+                                  const trialExpiresAt = data.expiresAt ? new Date(data.expiresAt).getTime() : Date.now() + 172800000;
+                                  persistAppAccess({
+                                    planId: 'free2days',
+                                    email: cleanEmail,
+                                    name: `${cleanFirst} ${cleanLast}`.trim(),
+                                    trialExpiresAt,
+                                    provider: 'StellaWay 48h Trial',
+                                    transactionId: data.trialId,
+                                  });
 
-                              setRegisteredTrialEmail(cleanEmail);
-                              setEmailSentStep(false);
-                              setTrialErrorMsg('');
+                                  if (user) {
+                                    saveUserProfileData({
+                                      subscriptionPlan: 'free2days',
+                                      accessActive: true,
+                                      trialEmail: cleanEmail,
+                                      trialExpiresAt,
+                                      paymentProvider: 'StellaWay 48h Trial',
+                                    }).catch(() => {});
+                                  }
+
+                                  setRegisteredTrialEmail(cleanEmail);
+                                  setEmailSentStep(false);
+                                  setTrialErrorMsg('');
+                                } else {
+                                  setTrialErrorMsg(data?.error || t('welcomeErrInvalidCode', 'Código de verificación incorrecto o caducado.'));
+                                }
+                              } catch {
+                                setTrialErrorMsg(t('welcomeErrVerifyNetwork', 'Error de conexión al verificar el código.'));
+                              } finally {
+                                setIsTrialSubmitting(false);
+                              }
                             }}
                             className="space-y-2 bg-[#F0F9FF] p-3.5 rounded-xl border border-[#38BDF8]"
                           >
@@ -519,21 +563,26 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                               {t('mcPlan48SmsSent', 'Código de verificación enviado a')} {trialEmailInput}.
                             </p>
                             <div>
-                              <label className="text-[10px] text-[#082F49] font-bold block mb-0.5">{t('mcSmsLabelHint', 'Código de verificación (Ej: 1234)')}</label>
+                              <label className="text-[10px] text-[#082F49] font-bold block mb-0.5">{t('mcSmsLabelHint', 'Código de verificación')}</label>
                               <div className="flex gap-2">
                                 <input
                                   type="text"
                                   required
+                                  maxLength={6}
                                   value={emailCodeInput}
-                                  onChange={(e) => setEmailCodeInput(e.target.value)}
-                                  placeholder="1234"
+                                  onChange={(e) => {
+                                    setEmailCodeInput(e.target.value);
+                                    setTrialErrorMsg('');
+                                  }}
+                                  placeholder="••••••"
                                   className="flex-1 px-3 py-1.5 bg-white border border-[#38BDF8] rounded-lg text-[#082F49] text-xs font-mono font-bold focus:outline-none focus:border-[#0284C7]"
                                 />
                                 <button
                                   type="submit"
-                                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-lg text-xs uppercase cursor-pointer transition-all shrink-0 shadow-md"
+                                  disabled={isTrialSubmitting}
+                                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black rounded-lg text-xs uppercase cursor-pointer transition-all shrink-0 shadow-md disabled:opacity-50"
                                 >
-                                  {t('mcPlan48BtnVerify', 'Activar 48 Horas Gratis')}
+                                  {isTrialSubmitting ? t('welcomeVerifying', 'Verificando...') : t('mcPlan48BtnVerify', 'Activar 48 Horas Gratis')}
                                 </button>
                               </div>
                             </div>

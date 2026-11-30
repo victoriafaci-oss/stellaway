@@ -43,8 +43,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const [lastName, setLastName] = useState('');
   const [trialEmail, setTrialEmail] = useState('');
   const [emailCode, setEmailCode] = useState('');
+  const [trialChallengeToken, setTrialChallengeToken] = useState('');
+  const [emailTrialOtpEnabled, setEmailTrialOtpEnabled] = useState(false);
   const [emailStep, setEmailStep] = useState<'form' | 'code' | 'verified'>('form');
-  const [simulatedCode, setSimulatedCode] = useState('1234');
   const [trialError, setTrialError] = useState('');
   const [isVerifyingEmail, setIsVerifyingEmail] = useState(false);
   const [activeTrialEmail, setActiveTrialEmail] = useState<string | null>(null);
@@ -56,18 +57,20 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   }>({
     stripe: {
       connected: true,
-      mode: 'live',
+      mode: 'payment_links',
       paymentLinks: {
         free48h: 'https://buy.stripe.com/dRmcN7a3J5YTdZpcoV1ZS06',
         mensual: 'https://buy.stripe.com/8x28wR0t9drldZp9cJ1ZS04',
         anual: 'https://buy.stripe.com/8x24gBgs7bjd3kL0Gd1ZS05',
       },
     },
-    paypal: { connected: true, mode: 'live' },
+    paypal: { connected: false, mode: 'unconfigured' },
   });
 
   const [paymentMethod, setPaymentMethod] = useState<'stripe' | 'paypal'>('stripe');
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
+  const [paymentNotice, setPaymentNotice] = useState('');
   const [paymentSuccessData, setPaymentSuccessData] = useState<{
     provider: string;
     transactionId: string;
@@ -75,13 +78,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
     planId: 'free2days' | 'mensual' | 'anual';
   } | null>(null);
 
-  // Stripe card fields
+  // Billing prefill fields for hosted Stripe Checkout
   const [billingEmail, setBillingEmail] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('stellaway_user_email') || '' : ''));
   const [cardHolder, setCardHolder] = useState('');
-  const [cardNumber, setCardNumber] = useState('');
-  const [cardExpiry, setCardExpiry] = useState('');
-  const [cardCvc, setCardCvc] = useState('');
-  const [cardZip, setCardZip] = useState('');
 
   // Check saved subscription, trial, or preview status
   const v2Mode = isV2OpenMode();
@@ -89,7 +88,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const hasAccess = hasAppAccess() || Boolean(paymentSuccessData);
   const showUnlockedVisual = v2Mode ? v2PreviewState === 'post_register' : hasAccess;
 
-  // Check saved trial on mount & query payment config from backend
+  // Check saved trial on mount & listen for payment notices
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
@@ -100,28 +99,51 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       setActiveTrialEmail(savedTrialContact);
       setEmailStep('verified');
     }
-  }, []);
+
+    const handlePaymentNotice = (e: Event) => {
+      const noticeType = (e as CustomEvent<{ type?: string }>).detail?.type;
+      if (noticeType === 'cancelled') {
+        setPaymentNotice(
+          t('welcomePaymentCancelledNotice', 'El pago fue cancelado. Puedes intentarlo de nuevo cuando quieras seleccionando un plan abajo.')
+        );
+      } else if (noticeType === 'verification_failed') {
+        setPaymentNotice(
+          t('welcomePaymentVerifyFailedNotice', 'No pudimos confirmar automáticamente el pago. Si ya completaste el pago, introduce tu email en «Recuperar Acceso».')
+        );
+      } else if (noticeType === 'needs_email_verification') {
+        setPaymentNotice(
+          t('welcomePaymentEmailCheckNotice', 'Para completar la activación de tu pase Stripe, introduce arriba el mismo correo con el que pagaste y pulsa «Recuperar Acceso».')
+        );
+      }
+    };
+
+    window.addEventListener('stellaway-payment-notice', handlePaymentNotice);
+    return () => {
+      window.removeEventListener('stellaway-payment-notice', handlePaymentNotice);
+    };
+  }, [t]);
 
   useEffect(() => {
     fetch(`/api/payment-config?lang=${encodeURIComponent(language)}`)
       .then((res) => res.json())
       .then((data) => {
+        setEmailTrialOtpEnabled(Boolean(data?.emailTrialOtpEnabled));
         if (data?.gateways) {
           setGatewaysStatus({
             stripe: {
               connected: Boolean(data.gateways.stripe?.connected),
-              mode: data.gateways.stripe?.mode || 'live',
+              mode: data.gateways.stripe?.mode || 'payment_links',
               paymentLinks: data.gateways.stripe?.paymentLinks,
             },
             paypal: {
               connected: Boolean(data.gateways.paypal?.connected),
-              mode: data.gateways.paypal?.mode || 'live',
+              mode: data.gateways.paypal?.mode || 'unconfigured',
             },
           });
         }
       })
-      .catch((err) => {
-        console.warn('Payment config fetch fallback to active simulation:', err);
+      .catch(() => {
+        setEmailTrialOtpEnabled(false);
       });
   }, [language]);
 
@@ -169,26 +191,48 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       return;
     }
 
-    // Generate random 4-digit code
-    const generatedCode = String(Math.floor(1000 + Math.random() * 9000));
-    setSimulatedCode(generatedCode);
-
     setIsVerifyingEmail(true);
     try {
+      localStorage.setItem('stellaway_user_email', cleanEmail);
+      localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
+
       const res = await fetch('/api/verify-trial-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ firstName: cleanFirst, lastName: cleanLast, email: cleanEmail, language }),
       });
       const data = await res.json();
-      if (res.ok && data.success) {
+
+      if (res.ok && data?.emailOtpUnavailable) {
+        // Redirect to Stripe 0,00 EUR Checkout Session / Payment Link when email OTP provider is not configured
+        const checkoutRes = await fetch('/api/create-stripe-checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            planId: 'free2days',
+            customerName: `${cleanFirst} ${cleanLast}`.trim(),
+            customerEmail: cleanEmail,
+            language,
+          }),
+        });
+        const checkoutData = await checkoutRes.json();
+        window.location.href = checkoutData?.checkoutUrl || data.stripeTrialUrl || getDirectStripeUrl('free2days');
+        return;
+      }
+
+      if (res.ok && data?.codeSent && data?.challengeToken) {
+        setTrialChallengeToken(data.challengeToken);
         setEmailStep('code');
       } else {
-        setEmailStep('code');
+        setTrialError(
+          data?.error ||
+            t('welcomeErrSendEmail', 'No se pudo enviar el código de verificación. Prueba de nuevo o activa las 48h gratis con Stripe.')
+        );
       }
     } catch {
-      // Fallback in client mode
-      setEmailStep('code');
+      setTrialError(
+        t('welcomeErrSendEmail', 'No se pudo conectar para enviar el código. Puedes activar las 48h gratis directamente con Stripe.')
+      );
     } finally {
       setIsVerifyingEmail(false);
     }
@@ -198,8 +242,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const handleVerifyEmailCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setTrialError('');
-    if (emailCode.trim().length < 4) {
-      setTrialError(t('welcomeErrCodeLength', 'El código de verificación debe tener al menos 4 dígitos (Ej: 1234).'));
+    const cleanCode = emailCode.trim();
+    if (cleanCode.length < 4 || !trialChallengeToken) {
+      setTrialError(t('welcomeErrCodeLength', 'Introduce el código de verificación enviado a tu correo electrónico.'));
       return;
     }
 
@@ -208,45 +253,54 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
     const cleanEmail = trialEmail.trim().toLowerCase();
     setIsVerifyingEmail(true);
 
-    const persistTrialActivation = () => {
-      const trialExpiresAt = Date.now() + 48 * 3600 * 1000;
-      persistAppAccess({
-        planId: 'free2days',
-        email: cleanEmail,
-        name: `${cleanFirst} ${cleanLast}`.trim(),
-        trialExpiresAt,
-        provider: 'StellaWay 48h Trial',
-      });
-
-      if (user) {
-        saveUserProfileData({
-          subscriptionPlan: 'free2days',
-          accessActive: true,
-          trialEmail: cleanEmail,
-          trialExpiresAt,
-          paymentProvider: 'StellaWay 48h Trial',
-        }).catch(() => {});
-      }
-
-      setActiveTrialEmail(cleanEmail);
-      setEmailStep('verified');
-    };
-
     try {
-      await fetch('/api/verify-trial-email', {
+      const res = await fetch('/api/verify-trial-email', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           firstName: cleanFirst,
           lastName: cleanLast,
           email: cleanEmail,
-          code: emailCode,
+          code: cleanCode,
+          challengeToken: trialChallengeToken,
           language,
         }),
       });
-      persistTrialActivation();
+      const data = await res.json();
+
+      if (res.ok && data?.verified === true) {
+        const trialExpiresAt = data.expiresAt ? new Date(data.expiresAt).getTime() : Date.now() + 48 * 3600 * 1000;
+        persistAppAccess({
+          planId: 'free2days',
+          email: cleanEmail,
+          name: `${cleanFirst} ${cleanLast}`.trim(),
+          trialExpiresAt,
+          provider: 'StellaWay 48h Trial',
+          transactionId: data.trialId,
+        });
+
+        if (user) {
+          saveUserProfileData({
+            subscriptionPlan: 'free2days',
+            accessActive: true,
+            trialEmail: cleanEmail,
+            trialExpiresAt,
+            paymentProvider: 'StellaWay 48h Trial',
+          }).catch(() => {});
+        }
+
+        setActiveTrialEmail(cleanEmail);
+        setEmailStep('verified');
+      } else {
+        setTrialError(
+          data?.error ||
+            t('welcomeErrInvalidCode', 'Código de verificación incorrecto o caducado. Comprueba tu bandeja de entrada.')
+        );
+      }
     } catch {
-      persistTrialActivation();
+      setTrialError(
+        t('welcomeErrVerifyNetwork', 'Error de conexión al verificar el código. Inténtalo de nuevo.')
+      );
     } finally {
       setIsVerifyingEmail(false);
     }
@@ -264,18 +318,36 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       gatewaysStatus.stripe.paymentLinks?.[planKey === 'free2days' ? 'free48h' : planKey] ||
       STRIPE_DIRECT_PAYMENT_LINKS[planKey] ||
       STRIPE_DIRECT_PAYMENT_LINKS.anual;
-    return withStripeLocale(raw, language);
+    const localized = withStripeLocale(raw, language);
+    const cleanEmail = billingEmail.trim().toLowerCase();
+    if (cleanEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      try {
+        const parsed = new URL(localized);
+        parsed.searchParams.set('prefilled_email', cleanEmail);
+        return parsed.toString();
+      } catch {
+        return localized;
+      }
+    }
+    return localized;
   };
 
-  // Handle Stripe Payment
+  // Handle Stripe Payment (Always redirects to real Stripe Checkout / Payment Link)
   const handleStripePayment = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    setPaymentError('');
     setIsProcessingPayment(true);
 
     try {
-      const emailToSend = billingEmail.trim() || 'usuario@stellaway.org';
-      if (billingEmail.trim()) {
-        localStorage.setItem('stellaway_user_email', billingEmail.trim());
+      const cleanEmail = billingEmail.trim().toLowerCase();
+      if (cleanEmail) {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+          setPaymentError(t('welcomeErrInvalidPhone', 'Por favor introduce un correo electrónico válido.'));
+          setIsProcessingPayment(false);
+          return;
+        }
+        localStorage.setItem('stellaway_user_email', cleanEmail);
+        localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
       }
 
       const res = await fetch('/api/create-stripe-checkout', {
@@ -283,43 +355,20 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           planId: selectedPlan,
-          customerName: cardHolder || t('mcProfileDefaultName', 'Astrónomo Starlight'),
-          customerEmail: emailToSend,
+          customerName: cardHolder.trim() || undefined,
+          customerEmail: cleanEmail || undefined,
           language,
         }),
       });
 
       const data = await res.json();
 
-      if (data.checkoutUrl) {
+      if (res.ok && data?.checkoutUrl) {
         window.location.href = data.checkoutUrl;
         return;
       }
 
-      if (data.success) {
-        persistAppAccess({
-          planId: selectedPlan,
-          email: billingEmail.trim() || undefined,
-          name: cardHolder.trim() || undefined,
-          provider: 'Stripe Payments',
-          transactionId: data.transactionId,
-        });
-
-        if (user) {
-          saveUserProfileData({
-            subscriptionPlan: selectedPlan,
-            accessActive: true,
-            paymentProvider: 'Stripe Payments',
-          }).catch(() => {});
-        }
-
-        setPaymentSuccessData({
-          provider: 'Stripe Payments',
-          transactionId: data.transactionId,
-          amount: selectedPlan === 'mensual' ? '3,99 €' : '19,99 €',
-          planId: selectedPlan,
-        });
-      }
+      window.location.href = getDirectStripeUrl(selectedPlan);
     } catch (err) {
       console.error('Error in Stripe payment flow:', err);
       window.location.href = getDirectStripeUrl(selectedPlan);
@@ -328,46 +377,52 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
     }
   };
 
-  // Handle PayPal Payment
+  // Handle PayPal Payment (Redirects to real PayPal approval URL when configured)
   const handlePayPalPayment = async () => {
+    setPaymentError('');
+    if (!gatewaysStatus.paypal.connected) {
+      setPaymentError(
+        t(
+          'welcomePaypalUnavailableErr',
+          'PayPal no está activado en el servidor en este momento. Utiliza Stripe (Tarjeta, Apple Pay o Google Pay) para completar tu suscripción.'
+        )
+      );
+      return;
+    }
+
     setIsProcessingPayment(true);
     try {
+      const cleanEmail = billingEmail.trim().toLowerCase();
+      if (cleanEmail) {
+        localStorage.setItem('stellaway_user_email', cleanEmail);
+        localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
+      }
+
       const res = await fetch('/api/create-paypal-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           planId: selectedPlan,
-          customerEmail: billingEmail.trim() || 'usuario@paypal.com',
+          customerEmail: cleanEmail || undefined,
           language,
         }),
       });
 
       const data = await res.json();
-      if (data.success) {
-        persistAppAccess({
-          planId: selectedPlan,
-          email: billingEmail.trim() || undefined,
-          provider: 'PayPal',
-          transactionId: data.orderId,
-        });
-
-        if (user) {
-          saveUserProfileData({
-            subscriptionPlan: selectedPlan,
-            accessActive: true,
-            paymentProvider: 'PayPal',
-          }).catch(() => {});
-        }
-
-        setPaymentSuccessData({
-          provider: 'PayPal Express',
-          transactionId: data.orderId,
-          amount: selectedPlan === 'mensual' ? '3,99 €' : '19,99 €',
-          planId: selectedPlan,
-        });
+      if (res.ok && data?.approvalUrl) {
+        window.location.href = data.approvalUrl;
+        return;
       }
+
+      setPaymentError(
+        data?.error ||
+          t('welcomePaypalOrderErr', 'No se pudo iniciar PayPal Express. Prueba con Stripe.')
+      );
     } catch (err) {
       console.error('Error in PayPal payment flow:', err);
+      setPaymentError(
+        t('welcomePaypalOrderErr', 'No se pudo conectar con PayPal Express. Prueba con Stripe.')
+      );
     } finally {
       setIsProcessingPayment(false);
     }
@@ -857,6 +912,23 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
         </div>
       )}
 
+      {paymentNotice && !showUnlockedVisual && (
+        <div className="rounded-xl p-4 bg-amber-950/60 border border-amber-400/50 text-amber-100 text-xs sm:text-sm font-medium flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5">
+            <span className="material-symbols-outlined text-amber-300 text-lg shrink-0 mt-0.5">info</span>
+            <span>{paymentNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setPaymentNotice('')}
+            className="text-amber-300 hover:text-white cursor-pointer shrink-0"
+            aria-label="Cerrar aviso"
+          >
+            <span className="material-symbols-outlined text-base">close</span>
+          </button>
+        </div>
+      )}
+
       {/* 2. PAYMENT GATEWAYS VERIFICATION STATUS BAR (Stripe & PayPal) */}
       <div className="rounded-xl p-4 sm:px-6 bg-[#0B0F1A] border border-white/15 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
@@ -883,8 +955,10 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#06080F] border border-white/15 text-slate-200">
             <span>PayPal</span>
-            <span className="text-[10px] text-emerald-300 font-mono">
-              {t('welcomeGatewaysConnected', 'CONECTADO')}
+            <span className={`text-[10px] font-mono ${gatewaysStatus.paypal.connected ? 'text-emerald-300' : 'text-amber-300'}`}>
+              {gatewaysStatus.paypal.connected
+                ? t('welcomeGatewaysConnected', 'CONECTADO')
+                : t('welcomeGatewaysUnconfigured', 'SOLO STRIPE')}
             </span>
           </div>
         </div>
@@ -1278,12 +1352,18 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                     {isVerifyingEmail ? (
                       <>
                         <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                        <span>{t('welcomeSendingSms', 'Enviando código por email...')}</span>
+                        <span>{t('welcomeSendingSms', 'Preparando verificación...')}</span>
                       </>
                     ) : (
                       <>
-                        <span className="material-symbols-outlined text-base">mark_email_read</span>
-                        <span>{t('welcomeSendSmsBtn', 'Enviar Código de Activación por Email')}</span>
+                        <span className="material-symbols-outlined text-base">
+                          {emailTrialOtpEnabled ? 'mark_email_read' : 'verified'}
+                        </span>
+                        <span>
+                          {emailTrialOtpEnabled
+                            ? t('welcomeSendSmsBtn', 'Enviar Código de Activación por Email')
+                            : t('welcomeDirectStripeTrialBtn', 'Activar 48h Gratis con Stripe (0,00 €)')}
+                        </span>
                       </>
                     )}
                   </button>
@@ -1297,25 +1377,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                     <p className="text-xs text-slate-300">
                       {t('welcomeSmsPrompt', 'Introduce el código enviado a tu email para activar tus 48 horas:')}
                     </p>
-
-                    <div className="mt-2 p-3 rounded-xl bg-amber-300/10 border border-amber-300/30 text-amber-200 text-xs flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5 text-left">
-                        <span className="material-symbols-outlined text-base text-amber-300">mail</span>
-                        <span>{t('welcomeSmsReceived', 'Email recibido: Código')} <strong className="font-mono">{simulatedCode}</strong></span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setEmailCode(simulatedCode)}
-                        className="px-2.5 py-1 rounded-lg bg-amber-300 text-slate-950 font-bold text-[11px] hover:bg-amber-200 transition-colors cursor-pointer"
-                      >
-                        {t('welcomeAutoFill', 'Auto-rellenar')}
-                      </button>
-                    </div>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1.5 text-center">
-                      {t('welcomeSmsCodeLabel', 'Código de verificación por email')} · {simulatedCode}
+                      {t('welcomeSmsCodeLabel', 'Código de verificación por email')}
                     </label>
                     <input
                       type="text"
@@ -1326,7 +1392,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                         setEmailCode(e.target.value);
                         setTrialError('');
                       }}
-                      placeholder={simulatedCode}
+                      placeholder="••••••"
                       className="w-full max-w-xs mx-auto block text-center tracking-[0.5em] bg-[#0D111C] border border-sky-400/50 rounded-xl px-4 py-3 text-white text-xl font-mono font-bold focus:border-amber-300 outline-none"
                     />
                   </div>
@@ -1340,7 +1406,12 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                   <div className="flex gap-2">
                     <button
                       type="button"
-                      onClick={() => setEmailStep('form')}
+                      onClick={() => {
+                        setEmailStep('form');
+                        setEmailCode('');
+                        setTrialChallengeToken('');
+                        setTrialError('');
+                      }}
                       className="px-4 py-2.5 bg-white/10 hover:bg-white/15 text-white rounded-xl text-xs font-semibold cursor-pointer"
                     >
                       {t('welcomeChangeNumber', 'Cambiar Email')}
@@ -1504,17 +1575,24 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                 </div>
               ) : (
                 <>
-                  {/* STRIPE FORM */}
+                  {/* STRIPE FORM (Redirects to hosted Stripe Checkout) */}
                   {paymentMethod === 'stripe' && (
                     <form onSubmit={handleStripePayment} className="space-y-4 bg-[#06080F] p-5 sm:p-6 rounded-2xl border border-white/15">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold text-amber-300">
-                          {t('welcomeCardDetails', 'Detalles de la Tarjeta (Stripe Checkout)')}
+                          {t('welcomeCardDetails', 'Pasarela Segura Stripe Checkout')}
                         </span>
                         <div className="text-[11px] font-medium text-slate-400">
-                          Visa · Mastercard · Amex · Apple Pay
+                          Visa · Mastercard · Amex · Apple Pay · Google Pay
                         </div>
                       </div>
+
+                      <p className="text-xs text-slate-300 leading-relaxed">
+                        {t(
+                          'welcomeStripeHostedNote',
+                          'Introducirás tu tarjeta o Apple Pay / Google Pay de forma cifrada directamente en la página oficial de Stripe.'
+                        )}
+                      </p>
 
                       <div>
                         <label className="block text-xs font-medium text-slate-300 mb-1.5">
@@ -1524,7 +1602,10 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                           type="email"
                           required
                           value={billingEmail}
-                          onChange={(e) => setBillingEmail(e.target.value)}
+                          onChange={(e) => {
+                            setBillingEmail(e.target.value);
+                            setPaymentError('');
+                          }}
                           placeholder={t('welcomeBillingEmailPlaceholder', 'tu-correo@ejemplo.com')}
                           className="w-full bg-[#0D111C] border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs sm:text-sm font-medium placeholder-slate-500 focus:border-amber-300 outline-none"
                         />
@@ -1532,11 +1613,10 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
                       <div>
                         <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                          {t('welcomeCardHolder', 'Nombre del Titular')}
+                          {t('welcomeCardHolder', 'Nombre completo')}
                         </label>
                         <input
                           type="text"
-                          required
                           value={cardHolder}
                           onChange={(e) => setCardHolder(e.target.value)}
                           placeholder={t('welcomeCardHolderPlaceholder', 'Nombre y Apellidos')}
@@ -1544,71 +1624,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                         />
                       </div>
 
-                      <div>
-                        <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                          {t('welcomeCardNumber', 'Número de Tarjeta')}
-                        </label>
-                        <div className="relative">
-                          <input
-                            type="text"
-                            required
-                            maxLength={19}
-                            value={cardNumber}
-                            onChange={(e) => setCardNumber(e.target.value)}
-                            placeholder="4242 4242 4242 4242"
-                            className="w-full bg-[#0D111C] border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs sm:text-sm font-mono font-semibold placeholder-slate-500 focus:border-amber-300 outline-none pr-10"
-                          />
-                          <span className="material-symbols-outlined absolute right-3 top-2.5 text-slate-400 text-base">
-                            lock
-                          </span>
+                      {paymentError && (
+                        <div className="p-3 bg-red-950/60 border border-red-500/45 rounded-xl text-xs text-red-200 font-medium leading-relaxed">
+                          {paymentError}
                         </div>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                            {t('welcomeCardExpiry', 'MM / AA')}
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            maxLength={5}
-                            value={cardExpiry}
-                            onChange={(e) => setCardExpiry(e.target.value)}
-                            placeholder="12/28"
-                            className="w-full bg-[#0D111C] border border-white/20 rounded-xl px-3 py-2.5 text-white text-xs sm:text-sm font-mono font-semibold text-center placeholder-slate-500 focus:border-amber-300 outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                            {t('welcomeCardCvc', 'CVC')}
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            maxLength={4}
-                            value={cardCvc}
-                            onChange={(e) => setCardCvc(e.target.value)}
-                            placeholder="123"
-                            className="w-full bg-[#0D111C] border border-white/20 rounded-xl px-3 py-2.5 text-white text-xs sm:text-sm font-mono font-semibold text-center placeholder-slate-500 focus:border-amber-300 outline-none"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                            {t('welcomeCardZip', 'Código Postal')}
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={cardZip}
-                            onChange={(e) => setCardZip(e.target.value)}
-                            placeholder="28001"
-                            className="w-full bg-[#0D111C] border border-white/20 rounded-xl px-3 py-2.5 text-white text-xs sm:text-sm font-mono font-semibold text-center placeholder-slate-500 focus:border-amber-300 outline-none"
-                          />
-                        </div>
-                      </div>
+                      )}
 
                       <button
                         type="submit"
@@ -1618,13 +1638,13 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                         {isProcessingPayment ? (
                           <>
                             <span className="w-4 h-4 border-2 border-slate-950 border-t-transparent rounded-full animate-spin" />
-                            <span>{t('welcomeProcessingStripe', 'Procesando pago con Stripe...')}</span>
+                            <span>{t('welcomeProcessingStripe', 'Abriendo pasarela Stripe...')}</span>
                           </>
                         ) : (
                           <>
                             <span className="material-symbols-outlined text-base">lock</span>
                             <span>
-                              {t('welcomePayWithStripe', 'Pagar con Stripe')} ({selectedPlan === 'mensual' ? '3,99 €' : '19,99 €'})
+                              {t('welcomePayWithStripe', 'Continuar al Pago Seguro Stripe')} ({selectedPlan === 'mensual' ? '3,99 €' : '19,99 €'})
                             </span>
                           </>
                         )}
@@ -1633,7 +1653,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                       {/* Direct Stripe Checkout Link (Official StellaWay Link) */}
                       <div className="pt-3 border-t border-white/10 flex flex-col items-center gap-2 text-center">
                         <span className="text-xs text-slate-400">
-                          {t('welcomeStripeNewTabNotice', '¿Prefieres la pasarela oficial de Stripe en pestaña nueva?')}
+                          {t('welcomeStripeNewTabNotice', '¿Prefieres abrir la pasarela oficial de Stripe en pestaña nueva?')}
                         </span>
                         <a
                           href={getDirectStripeUrl(selectedPlan)}
@@ -1668,24 +1688,51 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                         </p>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handlePayPalPayment}
-                        disabled={isProcessingPayment}
-                        className="w-full py-3.5 rounded-xl bg-[#FFC439] hover:bg-[#F4B400] text-[#003087] font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
-                      >
-                        {isProcessingPayment ? (
-                          <>
-                            <span className="w-4 h-4 border-2 border-[#003087] border-t-transparent rounded-full animate-spin" />
-                            <span>{t('welcomePaypalConnecting', 'Conectando con PayPal...')}</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="font-extrabold font-serif italic text-base">P</span>
-                            <span>{t('welcomePaypalBtn', 'Pagar con PayPal Express')}</span>
-                          </>
-                        )}
-                      </button>
+                      {paymentError && (
+                        <div className="p-3 bg-red-950/60 border border-red-500/45 rounded-xl text-xs text-red-200 font-medium leading-relaxed text-left">
+                          {paymentError}
+                        </div>
+                      )}
+
+                      {gatewaysStatus.paypal.connected ? (
+                        <button
+                          type="button"
+                          onClick={handlePayPalPayment}
+                          disabled={isProcessingPayment}
+                          className="w-full py-3.5 rounded-xl bg-[#FFC439] hover:bg-[#F4B400] text-[#003087] font-extrabold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          {isProcessingPayment ? (
+                            <>
+                              <span className="w-4 h-4 border-2 border-[#003087] border-t-transparent rounded-full animate-spin" />
+                              <span>{t('welcomePaypalConnecting', 'Conectando con PayPal...')}</span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="font-extrabold font-serif italic text-base">P</span>
+                              <span>{t('welcomePaypalBtn', 'Pagar con PayPal Express')}</span>
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <div className="space-y-3">
+                          <div className="p-3 rounded-xl bg-amber-950/50 border border-amber-400/40 text-amber-200 text-xs leading-relaxed">
+                            {t(
+                              'welcomePaypalUnavailableErr',
+                              'PayPal no está activado en el servidor en este momento. Utiliza Stripe (Tarjeta, Apple Pay o Google Pay) para completar tu suscripción.'
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPaymentError('');
+                              setPaymentMethod('stripe');
+                            }}
+                            className="w-full py-3 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-extrabold text-xs sm:text-sm cursor-pointer transition-colors"
+                          >
+                            {t('welcomeSwitchToStripeBtn', 'Pagar con Stripe (Tarjeta / Apple Pay / Google Pay)')}
+                          </button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </>

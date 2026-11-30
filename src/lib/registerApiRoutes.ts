@@ -1,4 +1,5 @@
-import type { Express } from "express";
+import type { Express, Request } from "express";
+import crypto from "crypto";
 import {
   SupportedLanguage,
   normalizeLanguage,
@@ -10,6 +11,67 @@ import {
   assembleReportFromRawApis,
   buildOpenMeteoForecastUrl,
 } from "./weatherService";
+
+const EPHEMERAL_HMAC_SECRET = crypto.randomBytes(32).toString("hex");
+
+function getTrialHmacSecret(): string {
+  return process.env.TRIAL_HMAC_SECRET || process.env.STRIPE_SECRET_KEY || EPHEMERAL_HMAC_SECRET;
+}
+
+function resolveTrustedAppUrl(req: Request): string {
+  const configured = (process.env.APP_URL || "").trim().replace(/\/+$/, "");
+  if (configured && /^https?:\/\/[a-zA-Z0-9.-]+(:\d+)?$/.test(configured)) {
+    return configured;
+  }
+  const rawHost = (req.get("x-forwarded-host") || req.get("host") || "").split(",")[0].trim();
+  const safeHost = /^[a-zA-Z0-9.-]+(:\d+)?$/.test(rawHost) ? rawHost : "localhost:3000";
+  const rawProto = (req.get("x-forwarded-proto") || req.protocol || "https").split(",")[0].trim().toLowerCase();
+  const safeProto = rawProto === "http" ? "http" : "https";
+  return `${safeProto}://${safeHost}`;
+}
+
+function getPayPalCredentials(): { clientId: string; clientSecret: string } | null {
+  const clientId = (process.env.PAYPAL_CLIENT_ID || "").trim();
+  const clientSecret = (process.env.PAYPAL_CLIENT_SECRET || process.env.PAYPAL_SECRET || "").trim();
+  if (!clientId || !clientSecret) return null;
+  return { clientId, clientSecret };
+}
+
+async function getPayPalAccessToken(
+  clientId: string,
+  clientSecret: string
+): Promise<{ accessToken: string; apiBase: string } | null> {
+  const creds = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+  const explicitMode = (process.env.PAYPAL_MODE || "").trim().toLowerCase();
+  const basesToTry =
+    explicitMode === "sandbox"
+      ? ["https://api-m.sandbox.paypal.com"]
+      : explicitMode === "live"
+      ? ["https://api-m.paypal.com"]
+      : ["https://api-m.paypal.com", "https://api-m.sandbox.paypal.com"];
+
+  for (const apiBase of basesToTry) {
+    try {
+      const tokenRes = await fetch(`${apiBase}/v1/oauth2/token`, {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${creds}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=client_credentials",
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!tokenRes.ok) continue;
+      const tokenData = (await tokenRes.json()) as any;
+      if (typeof tokenData?.access_token === "string") {
+        return { accessToken: tokenData.access_token, apiBase };
+      }
+    } catch {
+      // Try next environment if unset
+    }
+  }
+  return null;
+}
 
 export function registerApiRoutes(app: Express) {
   // API Routes
@@ -140,8 +202,7 @@ export function registerApiRoutes(app: Express) {
     const lang = normalizeLanguage(req.query.lang);
     const stripeSecret = process.env.STRIPE_SECRET_KEY;
     const stripePublic = process.env.STRIPE_PUBLIC_KEY;
-    const paypalId = process.env.PAYPAL_CLIENT_ID;
-    const paypalSecret = process.env.PAYPAL_CLIENT_SECRET;
+    const paypalCreds = getPayPalCredentials();
 
     const stripePaymentLinks: Record<string, string> = {
       free48h: withStripeLocale("https://buy.stripe.com/dRmcN7a3J5YTdZpcoV1ZS06", lang),
@@ -215,22 +276,24 @@ export function registerApiRoutes(app: Express) {
       status: "ready",
       language: lang,
       locale: getStripeLocale(lang),
+      emailTrialOtpEnabled: Boolean(process.env.RESEND_API_KEY),
       gateways: {
         stripe: {
-          connected: Boolean(stripeSecret || stripePublic),
-          configured: true,
-          mode: stripeSecret?.startsWith("sk_live") ? "live" : "sandbox_test",
-          publishableKey:
-            stripePublic ||
-            "pk_live_51U1Oe8Q89S9ikvKuhk7QcPSGPwDSimvo559ndDMYFfuISb6o6Ht38K7HcRBuUG8xs2NCMxt7r1Df4a5SUKLppRN7002PPvBxML",
+          connected: true,
+          configured: Boolean(stripeSecret),
+          mode: stripeSecret
+            ? stripeSecret.startsWith("sk_live")
+              ? "live"
+              : "test"
+            : "payment_links",
+          publishableKey: stripePublic || "",
           paymentLinks: stripePaymentLinks,
           supportedMethods: ["card", "apple_pay", "google_pay", "sepa_debit", "klarna", "link"],
         },
         paypal: {
-          connected: Boolean(paypalId || paypalSecret),
-          configured: true,
-          mode: paypalId?.length ? "live" : "sandbox_test",
-          clientId: paypalId || "sb_stellaway_client_connected",
+          connected: Boolean(paypalCreds),
+          configured: Boolean(paypalCreds),
+          mode: paypalCreds ? (process.env.PAYPAL_MODE === "sandbox" ? "sandbox" : "live") : "unconfigured",
           currency: "EUR",
         },
       },
@@ -264,13 +327,15 @@ export function registerApiRoutes(app: Express) {
     });
   });
 
-  // Stripe Checkout Session & Direct Payment API
+  // Stripe Checkout Session & Payment Link Redirect API
   app.post("/api/create-stripe-checkout", async (req, res) => {
     const lang = normalizeLanguage(req.body?.language);
     try {
       const { planId, customerEmail } = req.body || {};
       const stripeSecret = process.env.STRIPE_SECRET_KEY;
       const stripeLocale = getStripeLocale(lang);
+      const cleanEmail = typeof customerEmail === "string" ? customerEmail.trim().toLowerCase() : "";
+      const hasValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
 
       const priceMap: Record<
         string,
@@ -299,41 +364,43 @@ export function registerApiRoutes(app: Express) {
       const resolvedPlanId = priceMap[planId] ? planId : "anual";
       const plan = priceMap[resolvedPlanId];
       const localizedPlanName = getLocalizedPlanName(resolvedPlanId, lang);
-      const localizedPaymentLink = withStripeLocale(plan.paymentLink, lang);
-      const transactionId = "st_txn_" + Math.random().toString(36).substring(2, 12).toUpperCase();
+
+      let localizedPaymentLink = withStripeLocale(plan.paymentLink, lang);
+      if (hasValidEmail) {
+        try {
+          const parsedLink = new URL(localizedPaymentLink);
+          parsedLink.searchParams.set("prefilled_email", cleanEmail);
+          localizedPaymentLink = parsedLink.toString();
+        } catch {
+          // Ignore URL parse error
+        }
+      }
 
       const sessionCreatedMsg: Record<SupportedLanguage, string> = {
-        es: `Sesión de Stripe Checkout generada para ${localizedPlanName}.`,
-        en: `Stripe Checkout session generated for ${localizedPlanName}.`,
-        fr: `Session Stripe Checkout générée pour ${localizedPlanName}.`,
-        pt: `Sessão Stripe Checkout gerada para ${localizedPlanName}.`,
-        it: `Sessione Stripe Checkout creata per ${localizedPlanName}.`,
-        de: `Stripe-Checkout-Sitzung für ${localizedPlanName} erstellt.`,
-      };
-      const directSuccessMsg: Record<SupportedLanguage, string> = {
-        es: `Suscripción ${localizedPlanName} procesada y activada con éxito mediante Stripe.`,
-        en: `Subscription ${localizedPlanName} processed and activated via Stripe.`,
-        fr: `Abonnement ${localizedPlanName} traité et activé via Stripe.`,
-        pt: `Assinatura ${localizedPlanName} processada e ativada via Stripe.`,
-        it: `Abbonamento ${localizedPlanName} elaborato e attivato tramite Stripe.`,
-        de: `Abonnement ${localizedPlanName} erfolgreich über Stripe aktiviert.`,
+        es: `Redirigiendo a la pasarela segura Stripe para ${localizedPlanName}.`,
+        en: `Redirecting to secure Stripe checkout for ${localizedPlanName}.`,
+        fr: `Redirection vers le paiement sécurisé Stripe pour ${localizedPlanName}.`,
+        pt: `A redirecionar para o pagamento seguro Stripe para ${localizedPlanName}.`,
+        it: `Reindirizzamento al pagamento sicuro Stripe per ${localizedPlanName}.`,
+        de: `Weiterleitung zum sicheren Stripe-Checkout für ${localizedPlanName}.`,
       };
 
       if (stripeSecret) {
         try {
-          const appUrl = process.env.APP_URL || `${req.protocol}://${req.get("host")}`;
+          const appUrl = resolveTrustedAppUrl(req);
           const params = new URLSearchParams();
           params.append("line_items[0][price]", plan.priceId);
           params.append("line_items[0][quantity]", "1");
           params.append("mode", plan.mode);
           params.append("locale", stripeLocale);
+          params.append("metadata[planId]", resolvedPlanId);
           params.append(
             "success_url",
             `${appUrl}/?pago=exito&plan=${resolvedPlanId}&lang=${lang}&session_id={CHECKOUT_SESSION_ID}`
           );
           params.append("cancel_url", `${appUrl}/?pago=cancelado&lang=${lang}`);
-          if (customerEmail) {
-            params.append("customer_email", customerEmail);
+          if (hasValidEmail) {
+            params.append("customer_email", cleanEmail);
           }
 
           const stripeRes = await fetch("https://api.stripe.com/v1/checkout/sessions", {
@@ -343,11 +410,12 @@ export function registerApiRoutes(app: Express) {
               "Content-Type": "application/x-www-form-urlencoded",
             },
             body: params.toString(),
+            signal: AbortSignal.timeout(10000),
           });
 
           const sessionData = (await stripeRes.json()) as any;
 
-          if (sessionData && sessionData.url) {
+          if (stripeRes.ok && sessionData && sessionData.url) {
             return res.json({
               success: true,
               provider: "Stripe",
@@ -355,77 +423,103 @@ export function registerApiRoutes(app: Express) {
               checkoutUrl: sessionData.url,
               paymentLink: localizedPaymentLink,
               sessionId: sessionData.id,
-              transactionId,
               planId: resolvedPlanId,
               planName: localizedPlanName,
               amountEur: plan.amount / 100,
-              customerEmail: customerEmail || "usuario@stellaway.org",
               status: "pending_checkout",
-              activatedAt: new Date().toISOString(),
               message: sessionCreatedMsg[lang],
             });
           }
+          console.warn("Stripe Checkout Session rejected, redirecting via Payment Link:", sessionData?.error?.message || stripeRes.status);
         } catch (stripeErr) {
-          console.warn("Stripe Checkout Session API warning, using direct payment link:", stripeErr);
+          console.warn("Stripe Checkout Session API error, using official Payment Link:", stripeErr);
         }
       }
 
-      res.json({
+      // Always redirect to official Stripe Payment Link when Checkout Session API is unavailable (never grant unverified access)
+      return res.json({
         success: true,
         provider: "Stripe",
         locale: stripeLocale,
+        checkoutUrl: localizedPaymentLink,
         paymentLink: localizedPaymentLink,
-        transactionId,
+        fallbackToPaymentLink: true,
         planId: resolvedPlanId,
         planName: localizedPlanName,
         amountEur: plan.amount / 100,
-        customerEmail: customerEmail || "usuario@stellaway.org",
-        status: "succeeded",
-        activatedAt: new Date().toISOString(),
-        message: directSuccessMsg[lang],
+        status: "pending_checkout",
+        message: sessionCreatedMsg[lang],
       });
     } catch (error) {
       console.error("Error creating Stripe checkout:", error);
       const errMsg: Record<SupportedLanguage, string> = {
-        es: "Error procesando el pago con Stripe",
-        en: "Error processing payment with Stripe",
-        fr: "Erreur lors du traitement du paiement Stripe",
-        pt: "Erro ao processar pagamento na Stripe",
-        it: "Errore nell'elaborazione del pagamento Stripe",
-        de: "Fehler bei der Stripe-Zahlungsverarbeitung",
+        es: "Error iniciando la pasarela de Stripe",
+        en: "Error starting Stripe checkout",
+        fr: "Erreur lors du démarrage de Stripe",
+        pt: "Erro ao iniciar o checkout Stripe",
+        it: "Errore nell'avvio di Stripe Checkout",
+        de: "Fehler beim Starten des Stripe-Checkouts",
       };
-      res.status(500).json({ error: errMsg[lang] });
+      return res.status(500).json({ success: false, error: errMsg[lang] });
     }
   });
 
   // Stripe Checkout Session Verification
   app.get("/api/stripe-session-details", async (req, res) => {
     try {
-      const sessionId = req.query.sessionId as string;
+      const sessionId = typeof req.query.sessionId === "string" ? req.query.sessionId.trim() : "";
       const stripeSecret = process.env.STRIPE_SECRET_KEY;
 
-      if (!sessionId || !stripeSecret) {
-        return res.json({ success: false, message: "Session or key not configured" });
+      if (!/^cs_(live|test)_[a-zA-Z0-9_]+$/.test(sessionId) || !stripeSecret) {
+        return res.status(400).json({ success: false, verified: false, message: "Invalid session or Stripe key not configured" });
       }
 
-      const stripeRes = await fetch(`https://api.stripe.com/v1/checkout/sessions/${sessionId}`, {
-        headers: { Authorization: `Bearer ${stripeSecret}` },
-      });
+      const stripeRes = await fetch(
+        `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=line_items`,
+        {
+          headers: { Authorization: `Bearer ${stripeSecret}` },
+          signal: AbortSignal.timeout(8000),
+        }
+      );
       const session = (await stripeRes.json()) as any;
 
-      if (session && session.id) {
+      if (!stripeRes.ok || !session || !session.id) {
+        return res.status(404).json({ success: false, verified: false });
+      }
+
+      const isComplete = session.status === "complete";
+      const isPaid = session.payment_status === "paid" || session.payment_status === "no_payment_required";
+      if (!isComplete || !isPaid) {
         return res.json({
-          success: true,
-          customerEmail: session.customer_details?.email || session.customer_email,
-          customerId: session.customer,
-          subscriptionId: session.subscription,
+          success: false,
+          verified: false,
+          status: session.status,
           paymentStatus: session.payment_status,
         });
       }
 
-      res.json({ success: false });
+      const metaPlan = typeof session.metadata?.planId === "string" ? session.metadata.planId : "";
+      const firstPriceId = session.line_items?.data?.[0]?.price?.id || "";
+      let resolvedPlanId: string = "anual";
+      if (metaPlan === "free2days" || firstPriceId === "price_1U1PIWQ89S9ikvKueNnPq4yI" || session.amount_total === 0) {
+        resolvedPlanId = "free2days";
+      } else if (metaPlan === "mensual" || firstPriceId === "price_1U1nTbQ89S9ikvKuVViJ2ajL" || session.amount_total === 399) {
+        resolvedPlanId = "mensual";
+      } else if (metaPlan === "anual" || firstPriceId === "price_1U1nTbQ89S9ikvKuZwdY0YZK") {
+        resolvedPlanId = "anual";
+      }
+
+      return res.json({
+        success: true,
+        verified: true,
+        planId: resolvedPlanId,
+        customerEmail: session.customer_details?.email || session.customer_email || undefined,
+        customerId: session.customer || undefined,
+        subscriptionId: session.subscription || session.id,
+        paymentStatus: session.payment_status,
+      });
     } catch {
-      res.json({ success: false });
+      return res.status(500).json({ success: false, verified: false });
     }
   });
 
@@ -476,6 +570,35 @@ export function registerApiRoutes(app: Express) {
                   });
                 }
               }
+
+              // Also check completed 48h free trial Stripe Checkout sessions within the last 48 hours
+              const sessRes = await fetch(
+                `https://api.stripe.com/v1/checkout/sessions?customer=${cust.id}&limit=5`,
+                { headers: { Authorization: `Bearer ${stripeSecret}` } }
+              );
+              const sessData = (await sessRes.json()) as any;
+              if (sessData && Array.isArray(sessData.data)) {
+                const nowMs = Date.now();
+                const recentTrialSession = sessData.data.find(
+                  (s: any) =>
+                    s.status === "complete" &&
+                    (s.payment_status === "paid" || s.payment_status === "no_payment_required") &&
+                    s.amount_total === 0 &&
+                    typeof s.created === "number" &&
+                    nowMs - s.created * 1000 < 48 * 3600 * 1000
+                );
+                if (recentTrialSession) {
+                  return res.json({
+                    success: true,
+                    hasAccess: true,
+                    planId: "free2days",
+                    customerEmail: cleanEmail,
+                    subscriptionId: recentTrialSession.id,
+                    provider: "Stripe Payments",
+                    language: lang,
+                  });
+                }
+              }
             }
           }
         } catch (stripeErr) {
@@ -493,38 +616,83 @@ export function registerApiRoutes(app: Express) {
     }
   });
 
-  // PayPal Order Creation & Capture
+  // PayPal Order Creation & Capture (Real PayPal Orders v2 REST API)
   app.post("/api/create-paypal-order", async (req, res) => {
     const lang = normalizeLanguage(req.body?.language);
     try {
-      const { planId, customerEmail } = req.body || {};
-      const orderId = "PAYPAL-ORD-" + Math.random().toString(36).substring(2, 10).toUpperCase();
+      const paypalCreds = getPayPalCredentials();
 
-      const priceMap: Record<string, number> = {
-        mensual: 3.99,
-        anual: 19.99,
-      };
+      if (!paypalCreds) {
+        const unconfErr: Record<SupportedLanguage, string> = {
+          es: "PayPal requiere credenciales activas en el servidor. Utiliza Stripe (Tarjeta, Apple Pay o Google Pay) para completar tu pase.",
+          en: "PayPal requires server credentials. Please use Stripe (Card, Apple Pay, or Google Pay) to complete your pass.",
+          fr: "PayPal nécessite des identifiants serveur. Veuillez utiliser Stripe (Carte, Apple Pay ou Google Pay).",
+          pt: "O PayPal requer credenciais no servidor. Utilize o Stripe (Cartão, Apple Pay ou Google Pay).",
+          it: "PayPal richiede credenziali sul server. Usa Stripe (Carta, Apple Pay o Google Pay) per completare il pass.",
+          de: "PayPal erfordert Server-Zugangsdaten. Bitte nutze Stripe (Karte, Apple Pay oder Google Pay).",
+        };
+        return res.status(503).json({
+          success: false,
+          configured: false,
+          error: unconfErr[lang],
+        });
+      }
 
-      const amount = priceMap[planId] || 19.99;
-      const msgMap: Record<SupportedLanguage, string> = {
-        es: `Pago completado con éxito mediante PayPal (${amount} €). Suscripción StellaWay activada.`,
-        en: `Payment completed successfully via PayPal (€${amount}). StellaWay subscription activated.`,
-        fr: `Paiement effectué avec succès via PayPal (${amount} €). Abonnement StellaWay activé.`,
-        pt: `Pagamento concluído com sucesso via PayPal (€ ${amount}). Assinatura StellaWay ativada.`,
-        it: `Pagamento completato con successo tramite PayPal (€ ${amount}). Abbonamento StellaWay attivato.`,
-        de: `Zahlung erfolgreich über PayPal abgeschlossen (${amount} €). StellaWay-Abo aktiviert.`,
-      };
+      const { planId } = req.body || {};
+      const resolvedPlanId = planId === "mensual" ? "mensual" : "anual";
+      const amount = resolvedPlanId === "mensual" ? "3.99" : "19.99";
 
-      res.json({
+      const authResult = await getPayPalAccessToken(paypalCreds.clientId, paypalCreds.clientSecret);
+      if (!authResult) {
+        return res.status(502).json({ success: false, error: "PayPal authentication failed" });
+      }
+
+      const appUrl = resolveTrustedAppUrl(req);
+      const orderRes = await fetch(`${authResult.apiBase}/v2/checkout/orders`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${authResult.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          intent: "CAPTURE",
+          purchase_units: [
+            {
+              reference_id: resolvedPlanId,
+              description: getLocalizedPlanName(resolvedPlanId, lang),
+              amount: {
+                currency_code: "EUR",
+                value: amount,
+              },
+            },
+          ],
+          application_context: {
+            brand_name: "StellaWay Astroturismo",
+            locale: lang,
+            user_action: "PAY_NOW",
+            return_url: `${appUrl}/?paypal=return&plan=${resolvedPlanId}&lang=${lang}`,
+            cancel_url: `${appUrl}/?pago=cancelado&lang=${lang}`,
+          },
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+
+      const orderData = (await orderRes.json()) as any;
+      const approvalUrl = Array.isArray(orderData?.links)
+        ? orderData.links.find((l: any) => l.rel === "approve")?.href
+        : undefined;
+
+      if (!orderRes.ok || !orderData?.id || !approvalUrl) {
+        return res.status(502).json({ success: false, error: "Could not create PayPal order" });
+      }
+
+      return res.json({
         success: true,
         provider: "PayPal",
-        locale: lang,
-        orderId,
-        status: "COMPLETED",
-        amountEur: amount,
-        customerEmail: customerEmail || "usuario@paypal.com",
-        activatedAt: new Date().toISOString(),
-        message: msgMap[lang],
+        orderId: orderData.id,
+        approvalUrl,
+        planId: resolvedPlanId,
+        amountEur: Number(amount),
       });
     } catch (error) {
       console.error("Error creating PayPal order:", error);
@@ -536,80 +704,73 @@ export function registerApiRoutes(app: Express) {
         it: "Errore nell'elaborazione dell'ordine PayPal",
         de: "Fehler bei der PayPal-Bestellung",
       };
-      res.status(500).json({ error: errMap[lang] });
+      return res.status(500).json({ success: false, error: errMap[lang] });
     }
   });
 
-  // Phone SMS verification for 48h Free Trial
-  app.post("/api/verify-trial-phone", (req, res) => {
+  app.post("/api/capture-paypal-order", async (req, res) => {
     const lang = normalizeLanguage(req.body?.language);
-    const { phone, code } = req.body || {};
-    const cleanPhone = phone ? String(phone).trim().replace(/\s+/g, "") : "";
-    if (!cleanPhone || cleanPhone.length < 7) {
-      const invalidErr: Record<SupportedLanguage, string> = {
-        es: "Número de teléfono inválido.",
-        en: "Invalid mobile phone number.",
-        fr: "Numéro de téléphone invalide.",
-        pt: "Número de telefone inválido.",
-        it: "Numero di telefono non valido.",
-        de: "Ungültige Telefonnummer.",
-      };
-      return res.status(400).json({ error: invalidErr[lang] });
-    }
+    try {
+      const paypalCreds = getPayPalCredentials();
+      const orderId = typeof req.body?.orderId === "string" ? req.body.orderId.trim() : "";
 
-    if (code) {
-      if (String(code).length >= 4) {
-        const verifiedMsg: Record<SupportedLanguage, string> = {
-          es: "Número verificado con éxito. Disfruta de 48 horas de acceso completo a StellaWay.",
-          en: "Phone number verified! Enjoy 48 hours of unlimited access to StellaWay.",
-          fr: "Numéro vérifié avec succès. Profitez de 48 heures d'accès illimité à StellaWay.",
-          pt: "Número verificado com sucesso. Aproveite 48 horas de acesso completo ao StellaWay.",
-          it: "Numero verificato con successo. Goditi 48 ore di accesso completo a StellaWay.",
-          de: "Nummer erfolgreich verifiziert! Genieße 48 Stunden Vollzugriff auf StellaWay.",
-        };
-        return res.json({
-          success: true,
-          verified: true,
-          language: lang,
-          phone: cleanPhone,
-          trialHours: 48,
-          expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
-          message: verifiedMsg[lang],
-        });
-      } else {
-        const badCodeErr: Record<SupportedLanguage, string> = {
-          es: "Código de verificación SMS incorrecto.",
-          en: "Invalid SMS verification code.",
-          fr: "Code de vérification SMS incorrect.",
-          pt: "Código de verificação SMS incorreto.",
-          it: "Codice di verifica SMS non valido.",
-          de: "Ungültiger SMS-Bestätigungscode.",
-        };
-        return res.status(400).json({ error: badCodeErr[lang] });
+      if (!paypalCreds || !/^[A-Z0-9]{10,30}$/.test(orderId)) {
+        return res.status(400).json({ success: false, verified: false, error: "Invalid PayPal order" });
       }
-    }
 
-    const smsSentMsg: Record<SupportedLanguage, string> = {
-      es: `Código SMS enviado al ${cleanPhone}. Introduce el código para activar las 48 horas de prueba.`,
-      en: `SMS code sent to ${cleanPhone}. Enter the code to activate your 48-hour free trial.`,
-      fr: `Code SMS envoyé au ${cleanPhone}. Saisissez le code pour activer vos 48 heures d'essai.`,
-      pt: `Código SMS enviado para ${cleanPhone}. Introduza o código para ativar as 48 horas de teste.`,
-      it: `Codice SMS inviato a ${cleanPhone}. Inserisci il codice per attivare le 48 ore di prova.`,
-      de: `SMS-Code an ${cleanPhone} gesendet. Gib den Code ein, um deinen 48h-Test zu aktivieren.`,
-    };
-    return res.json({
-      success: true,
-      smsSent: true,
-      language: lang,
-      phone: cleanPhone,
-      message: smsSentMsg[lang],
-    });
+      const authResult = await getPayPalAccessToken(paypalCreds.clientId, paypalCreds.clientSecret);
+      if (!authResult) {
+        return res.status(502).json({ success: false, verified: false, error: "PayPal auth failed" });
+      }
+
+      const captureRes = await fetch(
+        `${authResult.apiBase}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${authResult.accessToken}`,
+            "Content-Type": "application/json",
+          },
+          signal: AbortSignal.timeout(10000),
+        }
+      );
+
+      const captureData = (await captureRes.json()) as any;
+      if (!captureRes.ok || captureData?.status !== "COMPLETED") {
+        return res.status(400).json({
+          success: false,
+          verified: false,
+          status: captureData?.status || "NOT_COMPLETED",
+        });
+      }
+
+      const refId = captureData?.purchase_units?.[0]?.reference_id;
+      const capturedValue = captureData?.purchase_units?.[0]?.payments?.captures?.[0]?.amount?.value;
+      const resolvedPlanId =
+        refId === "mensual" || capturedValue === "3.99" ? "mensual" : "anual";
+
+      return res.json({
+        success: true,
+        verified: true,
+        orderId: captureData.id,
+        planId: resolvedPlanId,
+        customerEmail: captureData?.payer?.email_address || undefined,
+        customerName:
+          [captureData?.payer?.name?.given_name, captureData?.payer?.name?.surname]
+            .filter(Boolean)
+            .join(" ") || undefined,
+        language: lang,
+      });
+    } catch (error) {
+      console.error("Error capturing PayPal order:", error);
+      return res.status(500).json({ success: false, verified: false });
+    }
   });
 
-  // Email verification for 48h Free Trial (Name, Surname, Email)
-  app.post("/api/verify-trial-email", (req, res) => {
+  // Email verification for 48h Free Trial (Real Email OTP via Resend when configured + HMAC challengeToken)
+  app.post("/api/verify-trial-email", async (req, res) => {
     const lang = normalizeLanguage(req.body?.language);
-    const { firstName, lastName, email, code } = req.body || {};
+    const { firstName, lastName, email, code, challengeToken } = req.body || {};
     const cleanFirst = String(firstName || "").trim();
     const cleanLast = String(lastName || "").trim();
     const cleanEmail = String(email || "").trim().toLowerCase();
@@ -639,8 +800,65 @@ export function registerApiRoutes(app: Express) {
       return res.status(400).json({ error: invalidErr[lang] });
     }
 
-    if (code) {
-      if (String(code).trim().length >= 4) {
+    const secret = getTrialHmacSecret();
+
+    // Step 2: Verify submitted OTP against stateless HMAC challengeToken
+    if (code !== undefined && code !== null && String(code).trim() !== "") {
+      const submittedCode = String(code).trim();
+      const tokenStr = typeof challengeToken === "string" ? challengeToken : "";
+      const [payloadB64, sigHex] = tokenStr.split(".");
+
+      if (!payloadB64 || !sigHex || !/^\d{4,8}$/.test(submittedCode)) {
+        const badCodeErr: Record<SupportedLanguage, string> = {
+          es: "Código de verificación por email inválido o caducado.",
+          en: "Invalid or expired email verification code.",
+          fr: "Code de vérification par e-mail invalide ou expiré.",
+          pt: "Código de verificação por email inválido ou expirado.",
+          it: "Codice di verifica email non valido o scaduto.",
+          de: "Ungültiger oder abgelaufener E-Mail-Bestätigungscode.",
+        };
+        return res.status(400).json({ error: badCodeErr[lang] });
+      }
+
+      try {
+        const expectedSig = crypto
+          .createHmac("sha256", secret)
+          .update(payloadB64)
+          .digest("hex");
+        const sigBuf = Buffer.from(sigHex, "hex");
+        const expBuf = Buffer.from(expectedSig, "hex");
+        if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+          return res.status(400).json({ error: "Invalid verification token" });
+        }
+
+        const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
+          email: string;
+          codeHash: string;
+          exp: number;
+        };
+
+        if (!parsed || parsed.email !== cleanEmail || parsed.exp < Date.now()) {
+          return res.status(400).json({ error: "Verification code expired" });
+        }
+
+        const submittedHash = crypto
+          .createHmac("sha256", secret)
+          .update(`${cleanEmail}:${submittedCode}`)
+          .digest("hex");
+        const hashBuf = Buffer.from(submittedHash, "hex");
+        const storedBuf = Buffer.from(parsed.codeHash, "hex");
+        if (hashBuf.length !== storedBuf.length || !crypto.timingSafeEqual(hashBuf, storedBuf)) {
+          const badCodeErr: Record<SupportedLanguage, string> = {
+            es: "Código de verificación por email incorrecto.",
+            en: "Incorrect email verification code.",
+            fr: "Code de vérification par e-mail incorrect.",
+            pt: "Código de verificação por email incorreto.",
+            it: "Codice di verifica email non valido.",
+            de: "Falscher E-Mail-Bestätigungscode.",
+          };
+          return res.status(400).json({ error: badCodeErr[lang] });
+        }
+
         const verifiedMsg: Record<SupportedLanguage, string> = {
           es: "Email verificado con éxito. Disfruta de 48 horas de acceso completo a StellaWay.",
           en: "Email verified! Enjoy 48 hours of unlimited access to StellaWay.",
@@ -649,6 +867,8 @@ export function registerApiRoutes(app: Express) {
           it: "Email verificata! Goditi 48 ore di accesso completo a StellaWay.",
           de: "E-Mail verifiziert! Genieße 48 Stunden Vollzugriff auf StellaWay.",
         };
+
+        const trialTxId = `trial_${crypto.randomBytes(6).toString("hex")}`;
         return res.json({
           success: true,
           verified: true,
@@ -656,33 +876,80 @@ export function registerApiRoutes(app: Express) {
           email: cleanEmail,
           fullName: `${cleanFirst} ${cleanLast}`,
           trialHours: 48,
+          trialId: trialTxId,
           expiresAt: new Date(Date.now() + 48 * 3600 * 1000).toISOString(),
           message: verifiedMsg[lang],
         });
-      } else {
-        const badCodeErr: Record<SupportedLanguage, string> = {
-          es: "Código de verificación por email incorrecto.",
-          en: "Incorrect email verification code.",
-          fr: "Code de vérification par e-mail incorrect.",
-          pt: "Código de verificação por email incorreto.",
-          it: "Codice di verifica email non valido.",
-          de: "Falscher E-Mail-Bestätigungscode.",
-        };
-        return res.status(400).json({ error: badCodeErr[lang] });
+      } catch {
+        return res.status(400).json({ error: "Invalid verification token" });
       }
     }
 
+    // Step 1: Send OTP via Resend API if configured; otherwise instruct client to use Stripe 0,00 EUR checkout
+    const resendKey = process.env.RESEND_API_KEY;
+    const stripeTrialUrl = withStripeLocale("https://buy.stripe.com/dRmcN7a3J5YTdZpcoV1ZS06", lang);
+
+    if (!resendKey) {
+      return res.json({
+        success: true,
+        emailOtpUnavailable: true,
+        stripeTrialUrl,
+        language: lang,
+      });
+    }
+
+    const otpCode = String(crypto.randomInt(100000, 999999));
+    const codeHash = crypto
+      .createHmac("sha256", secret)
+      .update(`${cleanEmail}:${otpCode}`)
+      .digest("hex");
+    const payloadB64 = Buffer.from(
+      JSON.stringify({
+        email: cleanEmail,
+        codeHash,
+        exp: Date.now() + 15 * 60 * 1000,
+      })
+    ).toString("base64url");
+    const sigHex = crypto.createHmac("sha256", secret).update(payloadB64).digest("hex");
+    const newChallengeToken = `${payloadB64}.${sigHex}`;
+
+    try {
+      const fromEmail = process.env.RESEND_FROM_EMAIL || "StellaWay <onboarding@resend.dev>";
+      const mailRes = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${resendKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [cleanEmail],
+          subject: `StellaWay · ${otpCode}`,
+          html: `<p>Hola ${cleanFirst},</p><p>Tu código de verificación para activar 48 horas de acceso en StellaWay es: <strong>${otpCode}</strong></p><p>Caduca en 15 minutos.</p>`,
+        }),
+        signal: AbortSignal.timeout(8000),
+      });
+
+      if (!mailRes.ok) {
+        return res.status(502).json({ error: "Failed to send verification email" });
+      }
+    } catch {
+      return res.status(502).json({ error: "Failed to send verification email" });
+    }
+
     const emailSentMsg: Record<SupportedLanguage, string> = {
-      es: `Código enviado a ${cleanEmail}. Introduce el código para activar las 48 horas de prueba.`,
-      en: `Verification code sent to ${cleanEmail}. Enter the code to activate your 48-hour trial.`,
-      fr: `Code envoyé à ${cleanEmail}. Saisissez le code pour activer l'essai de 48 heures.`,
-      pt: `Código enviado para ${cleanEmail}. Introduza o código para ativar as 48 horas de teste.`,
-      it: `Codice inviato a ${cleanEmail}. Inserisci il codice per attivare le 48 ore di prova.`,
-      de: `Code an ${cleanEmail} gesendet. Gib den Code ein, um 48h gratis zu aktivieren.`,
+      es: `Código enviado a ${cleanEmail}. Introduce el código recibido en tu bandeja para activar las 48 horas.`,
+      en: `Verification code sent to ${cleanEmail}. Check your inbox to activate your 48-hour trial.`,
+      fr: `Code envoyé à ${cleanEmail}. Vérifiez votre boîte mail pour activer l'essai de 48 heures.`,
+      pt: `Código enviado para ${cleanEmail}. Verifique o seu email para ativar as 48 horas de teste.`,
+      it: `Codice inviato a ${cleanEmail}. Controlla la tua casella per attivare le 48 ore di prova.`,
+      de: `Code an ${cleanEmail} gesendet. Prüfe dein Postfach, um 48h gratis zu aktivieren.`,
     };
+
     return res.json({
       success: true,
       codeSent: true,
+      challengeToken: newChallengeToken,
       language: lang,
       email: cleanEmail,
       fullName: `${cleanFirst} ${cleanLast}`,

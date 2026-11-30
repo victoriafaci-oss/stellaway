@@ -48,11 +48,13 @@ export default function App() {
         markAppInstalled();
       }
 
-      const isSuccessPayment =
+      const isPaymentReturn =
         urlParams.get('pago') === 'exito' ||
+        urlParams.get('pago') === 'cancelado' ||
         urlParams.get('success') === 'true' ||
         urlParams.get('status') === 'success' ||
-        urlParams.has('session_id');
+        urlParams.has('session_id') ||
+        urlParams.get('paypal') === 'return';
 
       const requestedTab = urlParams.get('tab') || urlParams.get('view');
       if (isV2OpenMode()) {
@@ -79,8 +81,8 @@ export default function App() {
         return 'shop';
       }
 
-      if (isSuccessPayment) {
-        return 'dashboard';
+      if (isPaymentReturn) {
+        return hasAppAccess() ? 'dashboard' : 'welcome';
       }
 
       if (shouldSkipLanding()) {
@@ -170,73 +172,195 @@ export default function App() {
     const handleOpenInstall = () => setShowInstallModal(true);
     window.addEventListener('open-install-modal', handleOpenInstall);
 
-    // Check if returning from Stripe payment link or checkout session
+    // Verify returning payment from Stripe or PayPal server-side before unlocking
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
+      const isCancelledPayment = urlParams.get('pago') === 'cancelado';
+      const isPayPalReturn = urlParams.get('paypal') === 'return' && urlParams.has('token');
       const isSuccessPayment =
         urlParams.get('pago') === 'exito' ||
         urlParams.get('success') === 'true' ||
         urlParams.get('status') === 'success' ||
         urlParams.has('session_id');
 
-      if (isSuccessPayment) {
-        const planParam = urlParams.get('plan') || 'anual';
-        const sessionId = urlParams.get('session_id') || 'stripe_checkout_success';
-        const resolvedPlan =
-          planParam === 'free2days' || planParam === 'trial_48h'
-            ? 'free2days'
-            : planParam === 'mensual'
-            ? 'mensual'
-            : planParam === 'promocion' || planParam === 'promo'
-            ? 'promocion'
-            : 'anual';
+      const cleanSearch = urlParams.get('source') === 'pwa' ? '?source=pwa' : '';
 
-        const trialExpiresAt =
-          resolvedPlan === 'free2days' ? Date.now() + 48 * 3600 * 1000 : undefined;
+      const activateVerifiedAccess = (params: {
+        planId: string;
+        email?: string;
+        name?: string;
+        provider: string;
+        transactionId?: string;
+      }) => {
+        const isTrial = params.planId === 'free2days' || params.planId === 'trial_48h';
+        const trialExpiresAt = isTrial ? Date.now() + 48 * 3600 * 1000 : undefined;
 
         persistAppAccess({
-          planId: resolvedPlan,
-          email: localStorage.getItem('stellaway_user_email') || undefined,
+          planId: params.planId,
+          email: params.email,
+          name: params.name,
           trialExpiresAt,
-          provider: 'Stripe Payments',
-          transactionId: sessionId,
+          provider: params.provider,
+          transactionId: params.transactionId,
         });
-        setActivePlanId(resolvedPlan);
+        localStorage.removeItem('stellaway_pending_checkout_email');
+        setActivePlanId(params.planId);
 
         if (user) {
           saveUserProfileData({
-            subscriptionPlan: resolvedPlan,
+            subscriptionPlan: params.planId,
             accessActive: true,
             ...(trialExpiresAt ? { trialExpiresAt } : {}),
-            paymentProvider: 'Stripe Payments',
+            paymentProvider: params.provider,
           }).catch(() => {});
         }
-
-        if (sessionId && sessionId.startsWith('cs_')) {
-          fetch(`/api/stripe-session-details?sessionId=${encodeURIComponent(sessionId)}`)
-            .then((r) => r.json())
-            .then((info) => {
-              if (info?.customerEmail || info?.subscriptionId) {
-                persistAppAccess({
-                  planId: resolvedPlan,
-                  email: info?.customerEmail || localStorage.getItem('stellaway_user_email') || undefined,
-                  trialExpiresAt,
-                  provider: 'Stripe Payments',
-                  transactionId: info?.subscriptionId || sessionId,
-                });
-              }
-            })
-            .catch(() => {});
-        }
-
-        // Clean Stripe params without losing PWA source marker if present
-        const cleanSearch = urlParams.get('source') === 'pwa' ? '?source=pwa' : '';
-        window.history.replaceState({}, document.title, window.location.pathname + cleanSearch);
 
         setActiveTab('dashboard');
         setTabHistory(['dashboard']);
         setIsAfterPayment(true);
         setShowInstallModal(true);
+      };
+
+      if (isCancelledPayment) {
+        window.history.replaceState({}, document.title, window.location.pathname + cleanSearch);
+        if (!hasAppAccess()) {
+          setActiveTab('welcome');
+          setTabHistory(['welcome']);
+        }
+        window.dispatchEvent(
+          new CustomEvent('stellaway-payment-notice', { detail: { type: 'cancelled' } })
+        );
+      } else if (isPayPalReturn) {
+        const orderToken = urlParams.get('token') || '';
+        const planParam = urlParams.get('plan') || 'anual';
+        const resolvedPlan = planParam === 'mensual' ? 'mensual' : 'anual';
+        window.history.replaceState({}, document.title, window.location.pathname + cleanSearch);
+
+        fetch('/api/capture-paypal-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: orderToken, language }),
+        })
+          .then((r) => r.json())
+          .then((cap) => {
+            if (cap?.success && cap?.verified) {
+              activateVerifiedAccess({
+                planId: cap.planId || resolvedPlan,
+                email:
+                  cap.customerEmail ||
+                  localStorage.getItem('stellaway_pending_checkout_email') ||
+                  localStorage.getItem('stellaway_user_email') ||
+                  undefined,
+                name: cap.customerName || undefined,
+                provider: 'PayPal Express',
+                transactionId: cap.orderId || orderToken,
+              });
+            } else {
+              window.dispatchEvent(
+                new CustomEvent('stellaway-payment-notice', {
+                  detail: { type: 'verification_failed' },
+                })
+              );
+            }
+          })
+          .catch(() => {
+            window.dispatchEvent(
+              new CustomEvent('stellaway-payment-notice', {
+                detail: { type: 'verification_failed' },
+              })
+            );
+          });
+      } else if (isSuccessPayment) {
+        const planParam = urlParams.get('plan') || 'anual';
+        const sessionId = (urlParams.get('session_id') || '').trim();
+        const resolvedPlan =
+          planParam === 'free2days' || planParam === 'trial_48h'
+            ? 'free2days'
+            : planParam === 'mensual'
+            ? 'mensual'
+            : 'anual';
+
+        window.history.replaceState({}, document.title, window.location.pathname + cleanSearch);
+
+        if (sessionId.startsWith('cs_')) {
+          fetch(`/api/stripe-session-details?sessionId=${encodeURIComponent(sessionId)}`)
+            .then((r) => r.json())
+            .then((info) => {
+              if (info?.success && info?.verified) {
+                activateVerifiedAccess({
+                  planId: info.planId || resolvedPlan,
+                  email:
+                    info.customerEmail ||
+                    localStorage.getItem('stellaway_pending_checkout_email') ||
+                    localStorage.getItem('stellaway_user_email') ||
+                    undefined,
+                  provider: 'Stripe Payments',
+                  transactionId: info.subscriptionId || sessionId,
+                });
+              } else {
+                window.dispatchEvent(
+                  new CustomEvent('stellaway-payment-notice', {
+                    detail: { type: 'verification_failed' },
+                  })
+                );
+              }
+            })
+            .catch(() => {
+              window.dispatchEvent(
+                new CustomEvent('stellaway-payment-notice', {
+                  detail: { type: 'verification_failed' },
+                })
+              );
+            });
+        } else {
+          // Return without Checkout session_id (e.g. static Payment Link or manual URL param): verify by email
+          const candidateEmail = (
+            localStorage.getItem('stellaway_pending_checkout_email') ||
+            localStorage.getItem('stellaway_user_email') ||
+            user?.email ||
+            ''
+          )
+            .trim()
+            .toLowerCase();
+
+          if (candidateEmail) {
+            fetch('/api/verify-existing-access', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ email: candidateEmail, language }),
+            })
+              .then((r) => r.json())
+              .then((data) => {
+                if (data?.hasAccess) {
+                  activateVerifiedAccess({
+                    planId: data.planId || resolvedPlan,
+                    email: data.customerEmail || candidateEmail,
+                    provider: data.provider || 'Stripe Payments',
+                    transactionId: data.subscriptionId,
+                  });
+                } else {
+                  window.dispatchEvent(
+                    new CustomEvent('stellaway-payment-notice', {
+                      detail: { type: 'needs_email_verification' },
+                    })
+                  );
+                }
+              })
+              .catch(() => {
+                window.dispatchEvent(
+                  new CustomEvent('stellaway-payment-notice', {
+                    detail: { type: 'needs_email_verification' },
+                  })
+                );
+              });
+          } else {
+            window.dispatchEvent(
+              new CustomEvent('stellaway-payment-notice', {
+                detail: { type: 'needs_email_verification' },
+              })
+            );
+          }
+        }
       }
     }
 
