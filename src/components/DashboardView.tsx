@@ -228,7 +228,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="relative h-48 sm:h-56 lg:h-auto lg:min-h-[260px] lg:w-5/12 w-full overflow-hidden shrink-0">
             <img
               src={eclipseImg}
-              alt="Gran Eclipse Solar Total 2027 Corona"
+              alt={t('eclipseCardTitle', 'El Gran Eclipse del Siglo: 2 de Agosto de 2027')}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 brightness-95"
             />

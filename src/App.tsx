@@ -17,20 +17,20 @@ import { StarrySkyBackground } from './components/StarrySkyBackground';
 import { LandingPageV2 } from './components/LandingPageV2';
 import { InstallPromptModal } from './components/InstallPromptModal';
 import { OfflineBanner } from './components/OfflineBanner';
+import { StudioVersionBar } from './components/StudioVersionBar';
 import { useLanguage } from './context/LanguageContext';
 import { useAuth } from './context/AuthContext';
 import { getLocalizedPlanName } from './lib/i18nHelpers';
 import {
+  getV2InitialRouteTab,
   hasAppAccess,
   hasRegisteredAccess,
-  isPreviewOrLocalAccess,
+  isV2OpenMode,
   isPwaShortcutLaunch,
   markAppInstalled,
   persistAppAccess,
   shouldSkipLanding,
 } from './lib/previewAccess';
-
-const isLocalOrAiStudioPreview = isPreviewOrLocalAccess();
 
 export default function App() {
   const { language } = useLanguage();
@@ -55,6 +55,26 @@ export default function App() {
         urlParams.has('session_id');
 
       const requestedTab = urlParams.get('tab') || urlParams.get('view');
+      if (isV2OpenMode()) {
+        const validTabs: ActiveTab[] = [
+          'landing',
+          'welcome',
+          'dashboard',
+          'spots',
+          'darksky',
+          'auroras',
+          'events',
+          'eclipse2027',
+          'weather',
+          'shop',
+          'profile',
+        ];
+        if (requestedTab && validTabs.includes(requestedTab as ActiveTab)) {
+          return requestedTab as ActiveTab;
+        }
+        return getV2InitialRouteTab();
+      }
+
       if (requestedTab === 'shop' && hasAppAccess()) {
         return 'shop';
       }
@@ -102,6 +122,8 @@ export default function App() {
   });
   const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
   const [isAfterPayment, setIsAfterPayment] = useState<boolean>(false);
+  const [previewPostRegisterModal, setPreviewPostRegisterModal] = useState<boolean>(false);
+  const [, setStudioVersionTick] = useState<number>(0);
   const [activePlanId, setActivePlanId] = useState<string | null>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('stellaway_active_plan');
@@ -240,6 +262,7 @@ export default function App() {
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('view') === 'landing') return;
       }
+      if (isV2OpenMode()) return;
       if (
         hasRegisteredAccess() &&
         (activeTab === 'welcome' || activeTab === 'landing')
@@ -253,17 +276,37 @@ export default function App() {
       }
     };
 
+    const handleStudioVersionChanged = (e: Event) => {
+      const mode = (e as CustomEvent<{ mode?: 'v1' | 'v2' }>).detail?.mode;
+      setStudioVersionTick((t) => t + 1);
+      if (mode === 'v2') {
+        if (activeTab === 'welcome') {
+          setActiveTab('dashboard');
+          setTabHistory(['dashboard']);
+        }
+      } else if (mode === 'v1') {
+        setPreviewPostRegisterModal(false);
+        if (!hasRegisteredAccess() && activeTab !== 'landing' && activeTab !== 'welcome') {
+          const v1Tab: ActiveTab = shouldSkipLanding() ? 'welcome' : 'landing';
+          setActiveTab(v1Tab);
+          setTabHistory([v1Tab]);
+        }
+      }
+    };
+
     window.addEventListener('stellaway-access-updated', syncAccessToView);
+    window.addEventListener('stellaway-studio-version-changed', handleStudioVersionChanged);
     window.addEventListener('storage', syncAccessToView);
     return () => {
       window.removeEventListener('stellaway-access-updated', syncAccessToView);
+      window.removeEventListener('stellaway-studio-version-changed', handleStudioVersionChanged);
       window.removeEventListener('storage', syncAccessToView);
     };
   }, [activeTab]);
 
   // If Firebase profile restores active subscription on a fresh install/re-download, enter dashboard directly
   useEffect(() => {
-    if (!userProfileData) return;
+    if (!userProfileData || isV2OpenMode()) return;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('view') === 'landing') return;
@@ -289,8 +332,8 @@ export default function App() {
     // Check subscription / trial / preview access status
     const hasAccess = hasAppAccess();
 
-    // Once subscribed/trial active, user never sees welcome/paywall page again (in preview they can inspect it)
-    if (!isLocalOrAiStudioPreview && hasAccess && newTab === 'welcome') {
+    // Once subscribed/trial active, user never sees welcome/paywall page again (in V2 they can inspect it)
+    if (!isV2OpenMode() && hasAccess && newTab === 'welcome') {
       setActiveTab('dashboard');
       setTabHistory(['dashboard']);
       return;
@@ -312,7 +355,10 @@ export default function App() {
   const handleGoBack = () => {
     // On the initial welcome/paywall page, if access active go to dashboard; otherwise only return to landing if not installed
     if (activeTab === 'welcome') {
-      if (hasAppAccess()) {
+      if (isV2OpenMode()) {
+        setActiveTab('landing');
+        setTabHistory(['landing']);
+      } else if (hasAppAccess()) {
         setActiveTab('dashboard');
         setTabHistory(['dashboard']);
       } else if (!shouldSkipLanding()) {
@@ -327,7 +373,7 @@ export default function App() {
       newHist.pop(); // Remove current tab
       const prevTab = newHist[newHist.length - 1];
 
-      if (hasAppAccess() && prevTab === 'welcome') {
+      if (!isV2OpenMode() && hasAppAccess() && prevTab === 'welcome') {
         setTabHistory(['dashboard']);
         setActiveTab('dashboard');
         return;
@@ -374,10 +420,21 @@ export default function App() {
         />
         <InstallPromptModal
           isOpen={showInstallModal}
-          onClose={() => setShowInstallModal(false)}
+          onClose={() => {
+            setShowInstallModal(false);
+            setPreviewPostRegisterModal(false);
+          }}
           deferredPrompt={deferredInstallPrompt}
-          isAfterPayment={isAfterPayment}
-          planName={activePlanName}
+          isAfterPayment={isAfterPayment || previewPostRegisterModal}
+          planName={activePlanName || (previewPostRegisterModal ? getLocalizedPlanName('anual', language) : undefined)}
+        />
+        <StudioVersionBar
+          activeTab={activeTab}
+          onNavigateTab={navigateTo}
+          onOpenPostRegisterModal={() => {
+            setPreviewPostRegisterModal(true);
+            setShowInstallModal(true);
+          }}
         />
       </>
     );
@@ -427,10 +484,22 @@ export default function App() {
       {/* Mobile Install Prompt & Post-Payment Welcome Modal */}
       <InstallPromptModal
         isOpen={showInstallModal}
-        onClose={() => setShowInstallModal(false)}
+        onClose={() => {
+          setShowInstallModal(false);
+          setPreviewPostRegisterModal(false);
+        }}
         deferredPrompt={deferredInstallPrompt}
-        isAfterPayment={isAfterPayment}
-        planName={activePlanName}
+        isAfterPayment={isAfterPayment || previewPostRegisterModal}
+        planName={activePlanName || (previewPostRegisterModal ? getLocalizedPlanName('anual', language) : undefined)}
+      />
+
+      <StudioVersionBar
+        activeTab={activeTab}
+        onNavigateTab={navigateTo}
+        onOpenPostRegisterModal={() => {
+          setPreviewPostRegisterModal(true);
+          setShowInstallModal(true);
+        }}
       />
 
       {/* Active Tab View Rendering */}

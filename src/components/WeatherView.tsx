@@ -36,6 +36,15 @@ import {
   buildGoogleMapsPinUrl,
   GeolocationErrorCode,
 } from '../lib/locationService';
+import { getLocaleTag } from '../lib/i18nHelpers';
+import { translateCountry } from '../lib/locationI18n';
+import {
+  translateRegionName,
+  translateSeeingQuality,
+  translateMoonPhase,
+  translateCompassDirection,
+  translateTransparencyLabel,
+} from '../lib/dataI18n';
 
 export const WeatherView: React.FC = () => {
   const { t, language } = useLanguage();
@@ -328,19 +337,23 @@ export const WeatherView: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2 text-xs text-sky-200 mb-1">
                   <MapPin className="w-3.5 h-3.5 text-[#FEE685]" />
                   <span>
-                    {report.region}
-                    {report.country ? ` · ${report.country}` : ''}
+                    {report.region === 'Ubicación dinámica'
+                      ? t('weatherDynamicRegion')
+                      : translateRegionName(report.region, language)}
+                    {report.country ? ` · ${translateCountry(report.country, language)}` : ''}
                   </span>
                   <span className="font-mono text-gray-300">
                     ({report.latitude.toFixed(4)}°, {report.longitude.toFixed(4)}°)
                   </span>
                 </div>
                 <h2 className="text-2xl md:text-3xl font-bold text-white font-luxury">
-                  {report.locationName}
+                  {report.locationName === 'Mi ubicación GPS' ? t('weatherMyGpsLoc') : report.locationName}
                 </h2>
                 <p className="text-xs text-gray-300 mt-1">
                   {t('weatherUpdatedLabel')}:{' '}
-                  <span className="font-mono">{new Date(report.updatedAtISO).toLocaleString()}</span>{' '}
+                  <span className="font-mono">
+                    {new Date(report.updatedAtISO).toLocaleString(getLocaleTag(language))}
+                  </span>{' '}
                   · {report.sources.weather}
                   {report.sources.astro ? ` + ${report.sources.astro}` : ''}
                 </p>
@@ -392,7 +405,7 @@ export const WeatherView: React.FC = () => {
                   {t('weatherSeeingLabel')}
                 </span>
                 <p className="text-lg font-bold text-[#FEE685]">
-                  {report.seeingQuality || t('weatherSeeingUnavailable')}
+                  {translateSeeingQuality(report.seeingQuality, language) || t('weatherSeeingUnavailable')}
                 </p>
                 <p className="text-[11px] font-mono text-gray-300">
                   {report.seeingArcsec || '—'}
@@ -407,7 +420,9 @@ export const WeatherView: React.FC = () => {
                 <p className="text-2xl font-mono tabular-nums font-bold text-white">
                   {report.windKmH} <span className="text-sm font-normal">km/h</span>
                 </p>
-                <p className="text-[11px] font-mono text-gray-300">{report.windDirection}</p>
+                <p className="text-[11px] font-mono text-gray-300">
+                  {translateCompassDirection(report.windDirection, language)}
+                </p>
               </div>
 
               <div className="rounded-2xl bg-black/35 border border-white/10 p-4 space-y-1">
@@ -416,7 +431,8 @@ export const WeatherView: React.FC = () => {
                   {t('weatherTranspLabel')}
                 </span>
                 <p className="text-sm font-bold text-white">
-                  {report.transparencyLabel || `${report.totalCloudsPct}% ${t('weatherCloudsLabelShort')}`}
+                  {translateTransparencyLabel(report.transparencyLabel, language) ||
+                    `${report.totalCloudsPct}% ${t('weatherCloudsLabelShort')}`}
                 </p>
                 <p className="text-[11px] font-mono text-gray-300">
                   {report.visibilityKm !== null
@@ -430,7 +446,9 @@ export const WeatherView: React.FC = () => {
                   <Moon className="w-3.5 h-3.5 text-[#FEE685]" />
                   {t('weatherMoonLabel')}
                 </span>
-                <p className="text-sm font-bold text-white">{report.moonPhaseName}</p>
+                <p className="text-sm font-bold text-white">
+                  {translateMoonPhase(report.moonPhaseName, language)}
+                </p>
                 <p className="text-xs font-mono tabular-nums text-[#FEE685]">
                   {report.moonIlluminationPct}%
                 </p>
@@ -609,7 +627,7 @@ export const WeatherView: React.FC = () => {
                     <div className="flex justify-between">
                       <span className="text-gray-400">{t('weatherWindShort')}:</span>
                       <span>
-                        {day.nightWindKmH} km/h {day.nightWindDirection}
+                        {day.nightWindKmH} km/h {translateCompassDirection(day.nightWindDirection, language)}
                       </span>
                     </div>
                   </div>
@@ -649,10 +667,12 @@ export const WeatherView: React.FC = () => {
                   onClick={() => setReport(item)}
                   className="text-left flex-1 min-w-0"
                 >
-                  <p className="text-xs font-bold text-white truncate">{item.locationName}</p>
+                  <p className="text-xs font-bold text-white truncate">
+                    {item.locationName === 'Mi ubicación GPS' ? t('weatherMyGpsLoc') : item.locationName}
+                  </p>
                   <p className="text-[11px] font-mono text-sky-200">
                     {item.temperatureC}°C · {item.totalCloudsPct}% ·{' '}
-                    {new Date(item.updatedAtISO).toLocaleDateString()}
+                    {new Date(item.updatedAtISO).toLocaleDateString(getLocaleTag(language))}
                   </p>
                 </button>
                 <button

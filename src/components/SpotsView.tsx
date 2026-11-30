@@ -24,7 +24,6 @@ import { STARLIGHT_SPOTS } from '../data/stellaData';
 import { StarlightSpot } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useOfflineStorage } from '../lib/offlineStorage';
-import { getRegionImage } from '../lib/regionImages';
 import {
   watchLivePosition,
   buildGoogleMapsDirectionsUrl,
@@ -36,9 +35,9 @@ import {
   SPANISH_PROVINCE_LABELS_I18N,
   translateCountry,
   translateProvinceLabel,
-  translateRegionInfo,
   matchesMultilingualSearch,
 } from '../lib/locationI18n';
+import { localizeStarlightSpot, translateRegionName } from '../lib/dataI18n';
 
 interface SpotsViewProps {
   onGoBack?: () => void;
@@ -149,8 +148,10 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
 
     if (prov === 'castellon') return haystack.includes('castellon') || haystack.includes('penyagolosa') || haystack.includes('culla');
     if (prov === 'valencia') return haystack.includes('valencia') || haystack.includes('alto turia');
-    if (prov === 'cataluna') return haystack.includes('catalun') || haystack.includes('montsec') || haystack.includes('prades');
+    if (prov === 'cataluna') return haystack.includes('catalun') || haystack.includes('montsec') || haystack.includes('prades') || haystack.includes('aiguestortes');
     if (prov === 'pais vasco') return haystack.includes('pais vasco') || haystack.includes('valderejo') || haystack.includes('izki');
+    if (prov === 'ciudad real') return haystack.includes('ciudad real') || haystack.includes('cabaneros') || haystack.includes('ruidera') || haystack.includes('alcudia');
+    if (prov === 'madrid-guadalajara') return haystack.includes('madrid') || haystack.includes('guadalajara') || haystack.includes('guadarrama') || haystack.includes('alto tajo');
     return haystack.includes(
       prov
         .normalize('NFD')
@@ -169,12 +170,17 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
       if (spotTypeFilter === 'certified' && !spot.certified) return false;
       if (spotTypeFilter === 'optimal_free' && spot.certified) return false;
 
+      const localized = localizeStarlightSpot(spot, language);
       return matchesMultilingualSearch(searchQuery, [
         spot.name,
         spot.region,
+        localized.region,
         spot.country,
+        translateCountry(spot.country, language),
         spot.description,
+        localized.description,
         ...(spot.subAreas || []),
+        ...(localized.subAreas || []),
       ]);
     });
 
@@ -186,7 +192,7 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
       );
     }
     return list;
-  }, [searchQuery, selectedProvince, selectedCountry, spotTypeFilter, sortByDistance, userCoords]);
+  }, [searchQuery, selectedProvince, selectedCountry, spotTypeFilter, sortByDistance, userCoords, language]);
 
   const handleBatchSaveVisible = () => {
     filteredSpots.forEach((spot) => saveSpot(spot));
@@ -195,12 +201,7 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
   };
 
   const getSpotImageUrl = (spot: StarlightSpot): string => {
-    const info = getRegionImage({
-      country: spot.country,
-      region: spot.region,
-      name: spot.name,
-    });
-    return info?.imageUrl || spot.imageUrl || '/images/regions/esp_andalucia_default.jpg';
+    return spot.imageUrl || '';
   };
 
   const handleMapSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -232,18 +233,18 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
   const isGaliciaSelected =
     selectedProvince === 'galicia' || searchQuery.toLowerCase().includes('galicia');
 
-  const activeRegionBanner = useMemo(() => {
-    const probe =
-      filteredSpots[0] ||
-      STARLIGHT_SPOTS.find((s) => provinceMatchesSpot(s, selectedProvince)) ||
-      STARLIGHT_SPOTS[0];
-    const info = getRegionImage({
-      country: selectedCountry !== 'todos' ? selectedCountry : probe?.country,
-      region: selectedProvince !== 'todas' ? selectedProvince : probe?.region,
-      name: probe?.name,
+  const spotIdsWithPhoto = useMemo(() => {
+    const ids = new Set<string>();
+    const seenImages = new Set<string>();
+    filteredSpots.forEach((spot) => {
+      const imgUrl = getSpotImageUrl(spot);
+      if (imgUrl && !seenImages.has(imgUrl)) {
+        seenImages.add(imgUrl);
+        ids.add(spot.id);
+      }
     });
-    return info ? translateRegionInfo(info, language) : null;
-  }, [filteredSpots, selectedProvince, selectedCountry, language]);
+    return ids;
+  }, [filteredSpots]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 md:px-8 py-6 space-y-6 animate-fadeIn">
@@ -490,41 +491,6 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
             </div>
           )}
 
-          {/* Daylight Representative Territory Banner */}
-          {activeRegionBanner && filteredSpots.length > 0 && (
-            <div className="card-pastel-gold-subtle rounded-3xl overflow-hidden grid grid-cols-1 md:grid-cols-3">
-              <div className="h-44 md:h-auto relative bg-[#120D22]" style={{ backgroundImage: REGION_FALLBACK_GRADIENT }}>
-                <img
-                  src={activeRegionBanner.imageUrl}
-                  alt={activeRegionBanner.nombre_localizacion_principal}
-                  className="w-full h-full object-cover"
-                  onError={(e) => {
-                    e.currentTarget.style.display = 'none';
-                  }}
-                />
-                <span className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/65 backdrop-blur-md text-[10px] font-bold uppercase tracking-wider text-[#FEE685]">
-                  {t('spotsRepImgLabel')}
-                </span>
-              </div>
-              <div className="md:col-span-2 p-5 flex flex-col justify-center space-y-2">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-sky-200">
-                  <span className="font-bold text-[#FEE685]">{activeRegionBanner.pais}</span>
-                  <span>·</span>
-                  <span>{activeRegionBanner.region}</span>
-                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-[11px]">
-                    {t('spotsTerritoryHint')}
-                  </span>
-                </div>
-                <h3 className="text-lg font-bold text-white">
-                  {activeRegionBanner.nombre_localizacion_principal}
-                </h3>
-                <p className="text-xs text-gray-200 leading-relaxed">
-                  {activeRegionBanner.descripcion_imagen_generica}
-                </p>
-              </div>
-            </div>
-          )}
-
           {/* Spots Grid */}
           {filteredSpots.length === 0 ? (
             <div className="card-pastel-gold rounded-3xl p-10 text-center space-y-4">
@@ -547,7 +513,9 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {filteredSpots.map((spot) => {
+                const displaySpot = localizeStarlightSpot(spot, language);
                 const saved = isSpotSaved(spot.id);
+                const showPhoto = spotIdsWithPhoto.has(spot.id);
                 const distKm = userCoords
                   ? calculateDistanceKm(
                       userCoords.lat,
@@ -561,52 +529,77 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
                     key={spot.id}
                     className="card-pastel-gold card-pastel-gold-hover rounded-3xl overflow-hidden flex flex-col"
                   >
-                    <div
-                      className="relative h-44 bg-[#120D22]"
-                      style={{ backgroundImage: REGION_FALLBACK_GRADIENT }}
-                    >
-                      <img
-                        src={getSpotImageUrl(spot)}
-                        alt={spot.name}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#0b172a] via-transparent to-black/30" />
-                      <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider backdrop-blur-md ${
-                            spot.certified
-                              ? 'bg-amber-400/90 text-[#120D1C]'
-                              : 'bg-sky-500/80 text-white'
-                          }`}
-                        >
-                          {spot.certified ? t('spotsCertifiedBadge') : t('spotsOptimalBadge')}
-                        </span>
-                        <span className="px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-md text-[10px] font-mono font-bold text-[#FEE685]">
-                          Bortle {spot.bortleClass}
-                        </span>
+                    {showPhoto ? (
+                      <div
+                        className="relative h-44 bg-[#120D22]"
+                        style={{ backgroundImage: REGION_FALLBACK_GRADIENT }}
+                      >
+                        <img
+                          src={getSpotImageUrl(spot)}
+                          alt={spot.name}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                          onError={(e) => {
+                            e.currentTarget.style.display = 'none';
+                          }}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#0b172a] via-transparent to-black/30" />
+                        <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider backdrop-blur-md ${
+                              spot.certified
+                                ? 'bg-amber-400/90 text-[#120D1C]'
+                                : 'bg-sky-500/80 text-white'
+                            }`}
+                          >
+                            {spot.certified ? t('spotsCertifiedBadge') : t('spotsOptimalBadge')}
+                          </span>
+                          <span className="px-2.5 py-1 rounded-full bg-black/65 backdrop-blur-md text-[10px] font-mono font-bold text-[#FEE685]">
+                            Bortle {spot.bortleClass}
+                          </span>
+                        </div>
+                        {distKm !== null && (
+                          <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-emerald-600/85 backdrop-blur-md text-[11px] font-mono font-bold text-white">
+                            {t('spotsAwayPrefix')} {distKm} {t('spotsAwaySuffix')}
+                          </span>
+                        )}
                       </div>
-                      {distKm !== null && (
-                        <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-lg bg-emerald-600/85 backdrop-blur-md text-[11px] font-mono font-bold text-white">
-                          {t('spotsAwayPrefix')} {distKm} {t('spotsAwaySuffix')}
-                        </span>
-                      )}
-                    </div>
+                    ) : (
+                      <div className="px-5 pt-5 pb-0 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap gap-1.5">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                              spot.certified
+                                ? 'bg-amber-400/90 text-[#120D1C]'
+                                : 'bg-sky-500/80 text-white'
+                            }`}
+                          >
+                            {spot.certified ? t('spotsCertifiedBadge') : t('spotsOptimalBadge')}
+                          </span>
+                          <span className="px-2.5 py-1 rounded-full bg-black/45 border border-white/15 text-[10px] font-mono font-bold text-[#FEE685]">
+                            Bortle {spot.bortleClass}
+                          </span>
+                        </div>
+                        {distKm !== null && (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-600/85 text-[11px] font-mono font-bold text-white">
+                            {t('spotsAwayPrefix')} {distKm} {t('spotsAwaySuffix')}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
                       <div className="space-y-2">
                         <div className="flex items-center gap-1.5 text-xs text-sky-200 font-semibold">
                           <MapPin className="w-3.5 h-3.5 text-[#FEE685] shrink-0" />
                           <span className="truncate">
-                            {spot.region} · {translateCountry(spot.country, language)}
+                            {displaySpot.region} · {translateCountry(spot.country, language)}
                           </span>
                         </div>
                         <h3 className="text-base font-bold text-white leading-snug">{spot.name}</h3>
                         <p className="text-xs text-gray-200/90 line-clamp-3 leading-relaxed">
-                          {spot.description}
+                          {displaySpot.description}
                         </p>
                       </div>
 
@@ -849,7 +842,9 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
                   className="rounded-2xl bg-black/35 border border-white/15 p-4 flex flex-col justify-between space-y-3"
                 >
                   <div>
-                    <p className="text-[11px] text-sky-300 font-semibold">{spot.region}</p>
+                    <p className="text-[11px] text-sky-300 font-semibold">
+                      {translateRegionName(spot.region, language)} · {translateCountry(spot.country, language)}
+                    </p>
                     <h4 className="font-bold text-white text-sm mt-0.5">{spot.name}</h4>
                     <p className="text-xs font-mono text-[#FEE685] mt-1">
                       Bortle {spot.bortleClass} · SQM {spot.sqm.toFixed(2)} · {spot.latitude.toFixed(4)}°,{' '}
@@ -880,82 +875,113 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
       )}
 
       {/* DETAIL MODAL */}
-      {selectedSpot && (
+      {(() => {
+        const activeSpot = selectedSpot ? localizeStarlightSpot(selectedSpot, language) : null;
+        if (!activeSpot) return null;
+        return (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn"
           role="dialog"
           aria-modal="true"
         >
           <div className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-sky-400/40 bg-[#120D22]/95 text-white shadow-2xl">
-            <div
-              className="relative h-56 bg-[#120D22]"
-              style={{ backgroundImage: REGION_FALLBACK_GRADIENT }}
-            >
-              <img
-                src={getSpotImageUrl(selectedSpot)}
-                alt={selectedSpot.name}
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                }}
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#120D22] via-black/30 to-transparent" />
-              <button
-                type="button"
-                onClick={() => setSelectedSpot(null)}
-                aria-label={t('spotsCloseBtn')}
-                className="absolute top-4 right-4 p-2 rounded-xl bg-black/60 hover:bg-black/80 border border-white/20 text-white"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              <div className="absolute bottom-4 left-6 right-6">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#FEE685]">
-                  {selectedSpot.region} · {translateCountry(selectedSpot.country, language)}
-                </span>
-                <h2 className="text-xl md:text-2xl font-bold text-white font-luxury">
-                  {selectedSpot.name}
-                </h2>
-              </div>
-            </div>
+            {(() => {
+              const modalImgUrl = getSpotImageUrl(activeSpot);
+              if (modalImgUrl) {
+                return (
+                  <div
+                    className="relative h-56 bg-[#120D22]"
+                    style={{ backgroundImage: REGION_FALLBACK_GRADIENT }}
+                  >
+                    <img
+                      src={modalImgUrl}
+                      alt={activeSpot.name}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#120D22] via-black/30 to-transparent" />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSpot(null)}
+                      aria-label={t('spotsCloseBtn')}
+                      className="absolute top-4 right-4 p-2 rounded-xl bg-black/60 hover:bg-black/80 border border-white/20 text-white"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                    <div className="absolute bottom-4 left-6 right-6">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#FEE685]">
+                        {activeSpot.region} · {translateCountry(activeSpot.country, language)}
+                      </span>
+                      <h2 className="text-xl md:text-2xl font-bold text-white font-luxury">
+                        {activeSpot.name}
+                      </h2>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <div className="relative p-6 pb-4 bg-gradient-to-br from-[#1a1230] via-[#150f28] to-[#120D22] border-b border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSpot(null)}
+                    aria-label={t('spotsCloseBtn')}
+                    className="absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                  <div className="pr-12 space-y-1">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#FEE685]">
+                      {activeSpot.region} · {translateCountry(activeSpot.country, language)}
+                    </span>
+                    <h2 className="text-xl md:text-2xl font-bold text-white font-luxury">
+                      {activeSpot.name}
+                    </h2>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="p-6 space-y-5">
-              <p className="text-sm text-gray-200 leading-relaxed">{selectedSpot.description}</p>
+              <p className="text-sm text-gray-200 leading-relaxed">{activeSpot.description}</p>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="rounded-xl bg-white/5 border border-white/10 p-3">
                   <p className="text-[10px] text-gray-400">Bortle</p>
                   <p className="text-base font-mono font-bold text-[#FEE685]">
-                    {selectedSpot.bortleClass} / 9
+                    {activeSpot.bortleClass} / 9
                   </p>
                 </div>
                 <div className="rounded-xl bg-white/5 border border-white/10 p-3">
                   <p className="text-[10px] text-gray-400">{t('spotsSqmLabel')}</p>
                   <p className="text-base font-mono font-bold text-sky-300">
-                    {selectedSpot.sqm.toFixed(2)}
+                    {activeSpot.sqm.toFixed(2)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-white/5 border border-white/10 p-3">
                   <p className="text-[10px] text-gray-400">{t('spotsAltitudeLabel')}</p>
                   <p className="text-base font-mono font-bold text-white">
-                    {selectedSpot.elevationMeters} {t('spotsElevUnitLabel')}
+                    {activeSpot.elevationMeters} {t('spotsElevUnitLabel')}
                   </p>
                 </div>
                 <div className="rounded-xl bg-white/5 border border-white/10 p-3">
                   <p className="text-[10px] text-gray-400">{t('spotsBestSeasonLabel')}</p>
                   <p className="text-xs font-semibold text-emerald-300 mt-0.5">
-                    {selectedSpot.bestSeason}
+                    {activeSpot.bestSeason}
                   </p>
                 </div>
               </div>
 
-              {selectedSpot.subAreas && selectedSpot.subAreas.length > 0 && (
+              {activeSpot.subAreas && activeSpot.subAreas.length > 0 && (
                 <div>
                   <h4 className="text-xs font-bold uppercase tracking-wider text-sky-200 mb-2 flex items-center gap-1.5">
                     <Mountain className="w-3.5 h-3.5 text-[#FEE685]" />
                     {t('spotsSubAreasLabel')}
                   </h4>
                   <div className="flex flex-wrap gap-2">
-                    {selectedSpot.subAreas.map((sub) => (
+                    {activeSpot.subAreas.map((sub) => (
                       <span
                         key={sub}
                         className="px-3 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-white"
@@ -972,7 +998,7 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
                   {t('spotsFacilitiesLabel')}
                 </h4>
                 <div className="flex flex-wrap gap-2">
-                  {selectedSpot.facilities.map((fac) => (
+                  {activeSpot.facilities.map((fac) => (
                     <span
                       key={fac}
                       className="px-3 py-1 rounded-lg bg-sky-500/15 border border-sky-400/30 text-xs text-sky-100"
@@ -986,15 +1012,15 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
               <div className="rounded-xl bg-black/40 border border-white/10 p-3 flex items-center justify-between text-xs">
                 <span className="text-gray-400">{t('spotsCoordsLabel')}:</span>
                 <span className="font-mono text-[#FEE685]">
-                  {selectedSpot.latitude.toFixed(5)}°, {selectedSpot.longitude.toFixed(5)}°
+                  {activeSpot.latitude.toFixed(5)}°, {activeSpot.longitude.toFixed(5)}°
                 </span>
               </div>
 
               <div className="flex flex-col sm:flex-row gap-3 pt-2">
                 <a
                   href={buildGoogleMapsDirectionsUrl(
-                    selectedSpot.latitude,
-                    selectedSpot.longitude,
+                    activeSpot.latitude,
+                    activeSpot.longitude,
                     userCoords
                   )}
                   target="_blank"
@@ -1007,19 +1033,19 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
                 </a>
                 <button
                   type="button"
-                  onClick={() => toggleSaveSpot(selectedSpot)}
+                  onClick={() => toggleSaveSpot(selectedSpot!)}
                   className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl border text-xs font-bold transition-colors ${
-                    isSpotSaved(selectedSpot.id)
+                    isSpotSaved(activeSpot.id)
                       ? 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200'
                       : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'
                   }`}
                 >
-                  {isSpotSaved(selectedSpot.id) ? (
+                  {isSpotSaved(activeSpot.id) ? (
                     <Check className="w-4 h-4" />
                   ) : (
                     <Download className="w-4 h-4" />
                   )}
-                  {isSpotSaved(selectedSpot.id)
+                  {isSpotSaved(activeSpot.id)
                     ? t('spotsOfflineBoxSaved')
                     : t('spotsOfflineBoxSave')}
                 </button>
@@ -1027,7 +1053,8 @@ export const SpotsView: React.FC<SpotsViewProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

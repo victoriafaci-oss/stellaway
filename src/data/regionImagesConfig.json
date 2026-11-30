@@ -8,10 +8,24 @@
   },
   {
     "pais": "España",
-    "region": "Aragón",
+    "region": "Teruel / Aragón",
     "nombre_localizacion_principal": "Observatorio Astrofísico de Javalambre (CEFCA)",
     "descripcion_imagen_generica": "Fotografía diurna clara y brillante de las cúpulas del Observatorio de Javalambre en la cima de la montaña, con iluminación natural directa y un cielo azul puro de fondo.",
     "imagen_referencia": "esp_aragon_default.jpg"
+  },
+  {
+    "pais": "España",
+    "region": "Zaragoza / Aragón",
+    "nombre_localizacion_principal": "Reserva Natural Laguna de Gallocanta",
+    "descripcion_imagen_generica": "Fotografía diurna luminosa y nítida de la Laguna de Gallocanta en Zaragoza bajo un cielo azul despejado, aguas tranquilas y llanuras abiertas.",
+    "imagen_referencia": "esp_zaragoza_gallocanta_default.jpg"
+  },
+  {
+    "pais": "España",
+    "region": "Huesca / Aragón",
+    "nombre_localizacion_principal": "Pirineos · Parque Nacional de Ordesa y Monte Perdido",
+    "descripcion_imagen_generica": "Fotografía diurna luminosa y nítida de los Pirineos de Huesca en el Valle de Ordesa y Monte Perdido, con altas paredes calizas, bosques verdes y cielo azul limpio.",
+    "imagen_referencia": "esp_huesca_pirineos_default.jpg"
   },
   {
     "pais": "España",
@@ -22,10 +36,24 @@
   },
   {
     "pais": "España",
-    "region": "Castilla-La Mancha",
+    "region": "Cuenca & Albacete / Castilla-La Mancha",
     "nombre_localizacion_principal": "Parque Natural de la Serranía de Cuenca",
     "descripcion_imagen_generica": "Paisaje diurno soleado y nítido de las formaciones rocosas de la Ciudad Encantada en la Serranía de Cuenca. Luz natural intensa que resalta los tonos verdes de los pinos y el cielo azul vivo.",
     "imagen_referencia": "esp_castilla_mancha_default.jpg"
+  },
+  {
+    "pais": "España",
+    "region": "Ciudad Real / Castilla-La Mancha",
+    "nombre_localizacion_principal": "Parque Nacional de Cabañeros, Valle de Alcudia y Lagunas de Ruidera",
+    "descripcion_imagen_generica": "Paisaje diurno luminoso del Parque Nacional de Cabañeros y las Lagunas de Ruidera en Ciudad Real, con dehesas doradas, aguas turquesas y cielo azul despejado.",
+    "imagen_referencia": "esp_ciudad_real_default.jpg"
+  },
+  {
+    "pais": "España",
+    "region": "Comunidad de Madrid & Guadalajara",
+    "nombre_localizacion_principal": "Sierra Norte de Guadalajara, Alto Tajo y Sierra de Guadarrama",
+    "descripcion_imagen_generica": "Paisaje montañoso diurno muy luminoso entre la Comunidad de Madrid y Guadalajara, con crestas graníticas, pinares y cielo azul limpio.",
+    "imagen_referencia": "esp_madrid_guadalajara_default.jpg"
   },
   {
     "pais": "España",
@@ -50,7 +78,7 @@
   },
   {
     "pais": "España",
-    "region": "Extremadura",
+    "region": "Cáceres / Extremadura",
     "nombre_localizacion_principal": "Reserva de la Biosfera de Monfragüe",
     "descripcion_imagen_generica": "Vista panorámica diurna a plena luz del Salto del Gitano en Monfragüe. Río Tajo brillando bajo el sol, rocas iluminadas y cielo celeste sin sombras oscuras.",
     "imagen_referencia": "esp_extremadura_default.jpg"
@@ -91,6 +119,7 @@
     "imagen_referencia": "andorra_sorteny_default.jpg"
   },
   {
+    "categoria": "DarkSky",
     "pais": "Portugal",
     "region": "Alentejo / Alqueva",
     "nombre_localizacion_principal": "Dark Sky Alqueva",
@@ -98,18 +127,27 @@
     "imagen_referencia": "portugal_alqueva_default.jpg"
   },
   {
+    "categoria": "DarkSky",
+    "pais": "Portugal",
+    "region": "Trás-os-Montes / Vale do Tua",
+    "nombre_localizacion_principal": "Aldeia das Ruivas (Vale do Tua)",
+    "descripcion_imagen_generica": "Paisaje diurno luminoso del valle fluvial del río Tua en Portugal, con laderas en terrazas, olivares y cielos limpios.",
+    "imagen_referencia": "portugal_valedotua_default.jpg"
+  },
+  {
+    "categoria": "Starlight",
+    "pais": "Portugal",
+    "region": "Bragança / Trás-os-Montes",
+    "nombre_localizacion_principal": "Vimioso (Destino Turístico Starlight)",
+    "descripcion_imagen_generica": "Vista diurna luminosa de Vimioso en Trás-os-Montes, con arquitectura tradicional de piedra, colinas verdes y horizonte limpio.",
+    "imagen_referencia": "portugal_vimioso_default.jpg"
+  },
+  {
     "pais": "Francia",
     "region": "Pirineos Centrales",
     "nombre_localizacion_principal": "Pic du Midi de Bigorre",
     "descripcion_imagen_generica": "Impresionante fotografía diurna del observatorio en la cumbre nevada del Pic du Midi. Cúpulas metálicas brillando bajo el sol de alta montaña y un mar de nubes blancas abajo.",
     "imagen_referencia": "france_picdumidi_default.jpg"
-  },
-  {
-    "pais": "Francia",
-    "region": "Cévennes",
-    "nombre_localizacion_principal": "Parque Nacional de Cévennes",
-    "descripcion_imagen_generica": "Vista panorámica diurna de colinas boscosas y valles profundos en el Parque Nacional de Cévennes. Luz solar directa sobre la vegetación y cielos totalmente claros.",
-    "imagen_referencia": "france_cevennes_default.jpg"
   },
   {
     "pais": "Austria",
@@ -120,10 +158,24 @@
   },
   {
     "pais": "Alemania",
-    "region": "Brandeburgo",
-    "nombre_localizacion_principal": "Westhavelland Nature Park",
-    "descripcion_imagen_generica": "Fotografía diurna de los humedales y praderas abiertas del Parque Natural de Westhavelland en Alemania. Luz natural suave, ríos reflejando el cielo y total amplitud visual.",
-    "imagen_referencia": "germany_westhavelland_default.jpg"
+    "region": "Renania del Norte-Westfalia",
+    "nombre_localizacion_principal": "Eifel National Park",
+    "descripcion_imagen_generica": "Fotografía diurna muy luminosa del Parque Nacional de Eifel en Alemania, con bosques frondosos sobre el embalse de Urft bajo un cielo azul despejado.",
+    "imagen_referencia": "germany_eifel_default.jpg"
+  },
+  {
+    "pais": "Países Bajos",
+    "region": "Frisia / Groningen",
+    "nombre_localizacion_principal": "Parque Nacional Lauwersmeer",
+    "descripcion_imagen_generica": "Paisaje diurno luminoso de las lagunas y marismas del Parque Nacional Lauwersmeer en Países Bajos bajo un cielo azul abierto.",
+    "imagen_referencia": "netherlands_lauwersmeer_default.jpg"
+  },
+  {
+    "pais": "Dinamarca",
+    "region": "Møn & Nyord",
+    "nombre_localizacion_principal": "Møn & Nyord",
+    "descripcion_imagen_generica": "Vista diurna nítida de los acantilados blancos de Møns Klint y las praderas de Nyord en Dinamarca bajo el sol brillante y cielo despejado.",
+    "imagen_referencia": "denmark_mon_nyord_default.jpg"
   },
   {
     "pais": "Irlanda",
@@ -135,9 +187,9 @@
   {
     "pais": "Reino Unido",
     "region": "Gales",
-    "nombre_localizacion_principal": "Parque Nacional Eryri / Snowdonia (Eryri)",
-    "descripcion_imagen_generica": "Impresionante paisaje diurno del pico y los valles glaciares de Snowdonia en Gales. Colinas verdes, formaciones rocosas milenarias e iluminación solar directa muy nítida.",
-    "imagen_referencia": "uk_wales_eryri_default.jpg"
+    "nombre_localizacion_principal": "Parque Nacional Bannau Brycheiniog (Brecon Beacons)",
+    "descripcion_imagen_generica": "Impresionante paisaje diurno de las crestas verdes y valles glaciares de Bannau Brycheiniog (Brecon Beacons) en Gales bajo luz solar directa.",
+    "imagen_referencia": "uk_wales_brecon_default.jpg"
   },
   {
     "pais": "Reino Unido",

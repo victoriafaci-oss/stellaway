@@ -8,9 +8,16 @@ import { CalendarEventPayload } from '../lib/calendar';
 import { useOfflineStorage } from '../lib/offlineStorage';
 import {
   getLocaleTag,
+  normalizeLanguage,
   translateElement,
   translateEventCategory,
 } from '../lib/i18nHelpers';
+import { EVENTS_EXTRA_COPY } from '../data/i18n/eventsTranslations';
+import {
+  DECEMBER_DOSSIER_COPY,
+  localizeCelestialEvent,
+  localizePlanetaryEnergy,
+} from '../lib/dataI18n';
 
 function getTodayMadridISO(): string {
   try {
@@ -182,7 +189,7 @@ export const EventsView: React.FC = () => {
             {currentDateString}{currentTimeString ? ` • ${currentTimeString} h (${t('eventsSpainTime')} CET)` : ''}
           </span>
           <span className="text-[#38BDF8] text-[11px] font-medium hidden sm:inline">
-            | Diciembre 2026 actualizado
+            {EVENTS_EXTRA_COPY[normalizeLanguage(language)].updatedDecTag}
           </span>
         </div>
       </header>
@@ -229,54 +236,60 @@ export const EventsView: React.FC = () => {
       {activeSubTab === 'energy' && (
         <div className="space-y-8">
           {/* Main Selected Energy Spotlight in Celestial Sky Blue Glass */}
-          {selectedEnergy && (
-            <div className="card-pastel-gold rounded-3xl p-6 md:p-10 shadow-2xl relative overflow-hidden border border-[#7DD3FC]/50 backdrop-blur-md">
-              <div className="absolute top-0 right-0 p-8 opacity-15 pointer-events-none text-9xl font-serif text-[#7DD3FC]">
-                {selectedEnergy.symbol}
-              </div>
-
-              <div className="relative z-10">
-                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                  <span className="px-3.5 py-1 rounded-full bg-[#082F49]/90 text-[#7DD3FC] border border-[#38BDF8]/50 text-xs font-extrabold uppercase tracking-wider shadow-sm backdrop-blur-sm">
-                    {t('eventsElementPrefix')} {translateElement(selectedEnergy.element, language)} • {selectedEnergy.planet}
-                  </span>
-                  <span className="text-xs font-['JetBrains_Mono'] text-[#BAE6FD] font-bold">
-                    {t('eventsTransitType')}
-                  </span>
+          {(() => {
+            const activeEnergy = selectedEnergy
+              ? localizePlanetaryEnergy(selectedEnergy, language)
+              : null;
+            if (!activeEnergy) return null;
+            return (
+              <div className="card-pastel-gold rounded-3xl p-6 md:p-10 shadow-2xl relative overflow-hidden border border-[#7DD3FC]/50 backdrop-blur-md">
+                <div className="absolute top-0 right-0 p-8 opacity-15 pointer-events-none text-9xl font-serif text-[#7DD3FC]">
+                  {activeEnergy.symbol}
                 </div>
 
-                <h2 className="text-2xl md:text-4xl font-extrabold text-white mb-2 font-['Plus_Jakarta_Sans'] tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">
-                  {selectedEnergy.signOrTransit}: {selectedEnergy.title}
-                </h2>
-
-                <p className="text-base md:text-lg text-[#BAE6FD] font-bold mb-6 font-['Plus_Jakarta_Sans'] italic">
-                  "{selectedEnergy.energySummary}"
-                </p>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-[#082F49]/70 backdrop-blur-md rounded-2xl p-6 border border-[#38BDF8]/40 shadow-sm">
-                  <div>
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7DD3FC] mb-2 flex items-center gap-2">
-                      <span className="material-symbols-outlined text-base text-[#38BDF8]">telescope</span>
-                      {t('eventsAstroDetail')}
-                    </h3>
-                    <p className="text-sm text-white font-medium leading-relaxed">
-                      {selectedEnergy.astronomicalDetail}
-                    </p>
+                <div className="relative z-10">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <span className="px-3.5 py-1 rounded-full bg-[#082F49]/90 text-[#7DD3FC] border border-[#38BDF8]/50 text-xs font-extrabold uppercase tracking-wider shadow-sm backdrop-blur-sm">
+                      {t('eventsElementPrefix')} {translateElement(activeEnergy.element, language)} • {activeEnergy.planet}
+                    </span>
+                    <span className="text-xs font-['JetBrains_Mono'] text-[#BAE6FD] font-bold">
+                      {t('eventsTransitType')}
+                    </span>
                   </div>
 
-                  <div>
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7DD3FC] mb-2 flex items-center gap-2">
-                      <span className="material-symbols-outlined text-base text-[#38BDF8]">auto_awesome</span>
-                      {t('eventsObserveTip')}
-                    </h3>
-                    <p className="text-sm text-white font-medium leading-relaxed">
-                      {selectedEnergy.stargazingRecommendation}
-                    </p>
+                  <h2 className="text-2xl md:text-4xl font-extrabold text-white mb-2 font-['Plus_Jakarta_Sans'] tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">
+                    {activeEnergy.signOrTransit}: {activeEnergy.title}
+                  </h2>
+
+                  <p className="text-base md:text-lg text-[#BAE6FD] font-bold mb-6 font-['Plus_Jakarta_Sans'] italic">
+                    "{activeEnergy.energySummary}"
+                  </p>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-[#082F49]/70 backdrop-blur-md rounded-2xl p-6 border border-[#38BDF8]/40 shadow-sm">
+                    <div>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7DD3FC] mb-2 flex items-center gap-2">
+                        <span className="material-symbols-outlined text-base text-[#38BDF8]">telescope</span>
+                        {t('eventsAstroDetail')}
+                      </h3>
+                      <p className="text-sm text-white font-medium leading-relaxed">
+                        {activeEnergy.astronomicalDetail}
+                      </p>
+                    </div>
+
+                    <div>
+                      <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#7DD3FC] mb-2 flex items-center gap-2">
+                        <span className="material-symbols-outlined text-base text-[#38BDF8]">auto_awesome</span>
+                        {t('eventsObserveTip')}
+                      </h3>
+                      <p className="text-sm text-white font-medium leading-relaxed">
+                        {activeEnergy.stargazingRecommendation}
+                      </p>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Grid of Planetary Energies */}
           <div>
@@ -286,6 +299,7 @@ export const EventsView: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {PLANETARY_ENERGIES.map((pe) => {
+                const displayPe = localizePlanetaryEnergy(pe, language);
                 const isSelected = selectedEnergy?.id === pe.id;
                 return (
                   <div
@@ -298,18 +312,18 @@ export const EventsView: React.FC = () => {
                     }`}
                   >
                     <div className="w-12 h-12 rounded-2xl bg-[#082F49]/80 border border-[#38BDF8]/50 text-[#7DD3FC] flex items-center justify-center text-2xl shrink-0 font-serif font-bold shadow-sm">
-                      {pe.symbol}
+                      {displayPe.symbol}
                     </div>
 
                     <div className="flex-1">
                       <span className="text-[11px] text-[#BAE6FD] font-['JetBrains_Mono'] uppercase font-bold block mb-0.5">
-                        {pe.signOrTransit}
+                        {displayPe.signOrTransit}
                       </span>
                       <h4 className="text-base font-extrabold text-white font-['Plus_Jakarta_Sans'] mb-1">
-                        {pe.title}
+                        {displayPe.title}
                       </h4>
                       <p className="text-xs text-[#E0F2FE] font-medium line-clamp-2">
-                        {pe.energySummary}
+                        {displayPe.energySummary}
                       </p>
                     </div>
                   </div>
@@ -389,86 +403,92 @@ export const EventsView: React.FC = () => {
           </div>
 
           {/* Structured December 2026 Summary Dossier */}
-          <div className="rounded-3xl bg-[#081A2E]/85 border border-[#38BDF8]/40 backdrop-blur-md overflow-hidden shadow-xl">
-            <button
-              type="button"
-              onClick={() => setShowDossier((prev) => !prev)}
-              className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/5 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#FFD700]/15 border border-[#FFD700]/40 text-[#FFD700] flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-xl">calendar_month</span>
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
-                    Guía Rápida Diciembre 2026 · Fases Lunares, Lanzamientos y Auroras
-                  </h3>
-                  <p className="text-xs text-[#BAE6FD] truncate">
-                    Horarios UTC/CET, lluvias menores, lanzamientos espaciales, zonas Starlight/DarkSky y nota de eclipses
-                  </p>
-                </div>
+          {(() => {
+            const dossier = DECEMBER_DOSSIER_COPY[normalizeLanguage(language)];
+            return (
+              <div className="rounded-3xl bg-[#081A2E]/85 border border-[#38BDF8]/40 backdrop-blur-md overflow-hidden shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => setShowDossier((prev) => !prev)}
+                  className="w-full px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-white/5 transition-colors cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-[#FFD700]/15 border border-[#FFD700]/40 text-[#FFD700] flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-xl">calendar_month</span>
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
+                        {dossier.guideTitle}
+                      </h3>
+                      <p className="text-xs text-[#BAE6FD] truncate">
+                        {dossier.guideSubtitle}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-[#7DD3FC] shrink-0">
+                    {showDossier ? 'expand_less' : 'expand_more'}
+                  </span>
+                </button>
+
+                {showDossier && (
+                  <div className="px-5 pb-5 pt-2 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                    {/* Moon Phases Dec 2026 */}
+                    <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2">
+                      <div className="flex items-center gap-2 text-amber-300 font-extrabold uppercase tracking-wider text-[11px]">
+                        <span className="material-symbols-outlined text-base">nightlight</span>
+                        <span>{dossier.col1Heading}</span>
+                      </div>
+                      <ul className="space-y-1.5 text-slate-200">
+                        {dossier.moonRows.map((row, idx) => (
+                          <li key={idx}>
+                            <strong className="text-white">{row.time}</strong> {row.desc}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-[11px] text-sky-300 pt-1 border-t border-white/10">
+                        <strong>{dossier.eclipseBold}</strong> {dossier.eclipseText}
+                      </p>
+                    </div>
+
+                    {/* Space Launches, Satellites & Minor Showers */}
+                    <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2">
+                      <div className="flex items-center gap-2 text-sky-300 font-extrabold uppercase tracking-wider text-[11px]">
+                        <span className="material-symbols-outlined text-base">rocket_launch</span>
+                        <span>{dossier.col2Heading}</span>
+                      </div>
+                      <ul className="space-y-1 text-slate-200">
+                        {dossier.launchRows.map((row, idx) => (
+                          <li key={idx}>
+                            <strong className="text-white">{row.date}</strong> {row.desc}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-[11px] text-slate-300 pt-1 border-t border-white/10">
+                        <strong>{dossier.satBold}</strong> {dossier.satText}
+                      </p>
+                    </div>
+
+                    {/* Auroras, Dark Skies & Field Tips */}
+                    <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2 md:col-span-2 lg:col-span-1">
+                      <div className="flex items-center gap-2 text-emerald-300 font-extrabold uppercase tracking-wider text-[11px]">
+                        <span className="material-symbols-outlined text-base">auto_awesome</span>
+                        <span>{dossier.col3Heading}</span>
+                      </div>
+                      <p className="text-slate-200 leading-relaxed">
+                        <strong className="text-white">{dossier.auroraBold}</strong> {dossier.auroraText}
+                      </p>
+                      <p className="text-slate-200 leading-relaxed">
+                        <strong className="text-white">{dossier.zonesBold}</strong> {dossier.zonesText}
+                      </p>
+                      <p className="text-[11px] text-amber-200/90 pt-1 border-t border-white/10">
+                        <strong>{dossier.photoBold}</strong> {dossier.photoText}
+                      </p>
+                    </div>
+                  </div>
+                )}
               </div>
-              <span className="material-symbols-outlined text-[#7DD3FC] shrink-0">
-                {showDossier ? 'expand_less' : 'expand_more'}
-              </span>
-            </button>
-
-            {showDossier && (
-              <div className="px-5 pb-5 pt-2 border-t border-white/10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-                {/* Fases Lunares Diciembre 2026 */}
-                <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2">
-                  <div className="flex items-center gap-2 text-amber-300 font-extrabold uppercase tracking-wider text-[11px]">
-                    <span className="material-symbols-outlined text-base">nightlight</span>
-                    <span>Fases Lunares (Dic 2026)</span>
-                  </div>
-                  <ul className="space-y-1.5 text-slate-200">
-                    <li><strong className="text-white">9 Dic · 00:51 UTC</strong> (01:51 CET) — Luna Nueva (0%)</li>
-                    <li><strong className="text-white">17 Dic · 05:42 UTC</strong> (06:42 CET) — Primer Cuarto (~50%)</li>
-                    <li><strong className="text-white">24 Dic · 01:28 UTC</strong> (02:28 CET) — Luna Llena “Luna Fría” / Superluna ~358.000 km (100%, salida atardecer 23 Dic)</li>
-                    <li><strong className="text-white">30 Dic · 18:59 UTC</strong> (19:59 CET) — Último Cuarto (~50%)</li>
-                  </ul>
-                  <p className="text-[11px] text-sky-300 pt-1 border-t border-white/10">
-                    <strong>Eclipses:</strong> Sin eclipses solares ni lunares en diciembre de 2026. Próximo gran eclipse total: <strong>2 Ago 2027</strong>.
-                  </p>
-                </div>
-
-                {/* Lanzamientos Espaciales, Satélites y Lluvias Menores */}
-                <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2">
-                  <div className="flex items-center gap-2 text-sky-300 font-extrabold uppercase tracking-wider text-[11px]">
-                    <span className="material-symbols-outlined text-base">rocket_launch</span>
-                    <span>Lanzamientos & Satélites (Dic 2026)</span>
-                  </div>
-                  <ul className="space-y-1 text-slate-200">
-                    <li><strong className="text-white">2 Dic:</strong> SpaceX NROL-132 (Falcon 9 · EE. UU.)</li>
-                    <li><strong className="text-white">4 Dic:</strong> SpaceX CHORUS C (Falcon 9 · Canadá)</li>
-                    <li><strong className="text-white">10 Dic:</strong> CASC SatNet LEO (CZ-12 · China)</li>
-                    <li><strong className="text-white">18 Dic:</strong> Ariane 6 / Vega-C MetOp-SG B1 (Europa)</li>
-                    <li><strong className="text-white">30 Dic:</strong> SpaceX Globalstar 2R / Telesat & Vulcan NROL-64</li>
-                  </ul>
-                  <p className="text-[11px] text-slate-300 pt-1 border-t border-white/10">
-                    <strong>Satélites y lluvias menores:</strong> Pases de la ISS (hasta mag -3) y trenes Starlink al crepúsculo. Lluvias débiles: φ-Casiopeidas (6 Dic), Monocerótidas (9 Dic), σ-Hídridas (12 Dic), Comae Berenícidas (17 Dic) y Leónidas Menores (21 Dic).
-                  </p>
-                </div>
-
-                {/* Auroras, Zonas Certificadas & Consejos */}
-                <div className="p-4 rounded-2xl bg-black/30 border border-white/10 space-y-2 md:col-span-2 lg:col-span-1">
-                  <div className="flex items-center gap-2 text-emerald-300 font-extrabold uppercase tracking-wider text-[11px]">
-                    <span className="material-symbols-outlined text-base">auto_awesome</span>
-                    <span>Auroras, Cielos Oscuros & Campo</span>
-                  </div>
-                  <p className="text-slate-200 leading-relaxed">
-                    <strong className="text-white">Auroras Dic 2026:</strong> Noches largas árticas con tormentas previstas de <strong>Kp ≥ 5</strong> (Tromsø, Abisko, Kiruna, Fairbanks, Yellowknife, Murmansk) y brotes australes ocasionales (Patagonia, Tasmania, Isla Sur NZ).
-                  </p>
-                  <p className="text-slate-200 leading-relaxed">
-                    <strong className="text-white">Zonas recomendadas:</strong> Montsec, Teide, La Palma, Fuerteventura, Mont-Mégantic, Aoraki Mackenzie, NamibRand y Torres del Paine.
-                  </p>
-                  <p className="text-[11px] text-amber-200/90 pt-1 border-t border-white/10">
-                    <strong>Astrofoto:</strong> RAW, f/2.8, ISO 1600–3200, 15–30 s, enfoque manual en estrella brillante, trípode sólido, abrigo térmico y linterna de luz roja.
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
+            );
+          })()}
 
           {/* List of Celestial Events */}
           <div className="space-y-5">
@@ -479,6 +499,8 @@ export const EventsView: React.FC = () => {
               </div>
             ) : (
               filteredEvents.map((evt) => {
+                const displayEvt = localizeCelestialEvent(evt, language);
+                const extraCopy = EVENTS_EXTRA_COPY[normalizeLanguage(language)];
                 const isPast = !isEventUpcoming(evt);
                 return (
                   <div
@@ -506,44 +528,44 @@ export const EventsView: React.FC = () => {
                             </span>
                             {evt.isMajor && !isPast && (
                               <span className="px-3 py-0.5 rounded-full bg-amber-300/20 text-amber-200 border border-amber-300/50 text-[11px] font-extrabold font-['JetBrains_Mono'] uppercase">
-                                ★ Destacado
+                                {extraCopy.featuredBadge}
                               </span>
                             )}
                             {isPast && (
                               <span className="px-3 py-0.5 rounded-full bg-gray-700 text-gray-200 text-[11px] font-extrabold uppercase font-['JetBrains_Mono']">
-                                Archivo
+                                {extraCopy.archiveBadge}
                               </span>
                             )}
                           </div>
                           <h3 className="text-xl md:text-2xl font-extrabold text-white font-['Plus_Jakarta_Sans'] mt-1 tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">
-                            {evt.title}
+                            {displayEvt.title}
                           </h3>
                         </div>
                       </div>
 
                       <div className="text-left md:text-right bg-[#082F49]/80 backdrop-blur-sm p-3 rounded-2xl border border-[#38BDF8]/40 shadow-sm shrink-0">
                         <span className="block text-sm font-extrabold text-white font-['JetBrains_Mono']">
-                          📅 {evt.date}
+                          📅 {displayEvt.date}
                         </span>
                         <span className="text-xs text-[#BAE6FD] font-bold">
-                          ⏰ {evt.peakTime}
+                          ⏰ {displayEvt.peakTime}
                         </span>
                       </div>
                     </div>
 
                     <p className="text-sm md:text-base text-[#E0F2FE] font-medium leading-relaxed mb-4 font-['Plus_Jakarta_Sans']">
-                      {evt.description}
+                      {displayEvt.description}
                     </p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#38BDF8]/30 text-xs mb-4">
                       <div className="flex items-center gap-2 text-white font-medium">
                         <span className="material-symbols-outlined text-base text-[#7DD3FC]">location_on</span>
-                        <span><strong>{t('eventsZoneLabel')}:</strong> {evt.bestVisibilityZone}</span>
+                        <span><strong>{t('eventsZoneLabel')}:</strong> {displayEvt.bestVisibilityZone}</span>
                       </div>
 
                       <div className="flex items-center gap-2 text-white font-medium">
                         <span className="material-symbols-outlined text-base text-[#7DD3FC]">visibility</span>
-                        <span><strong>{t('eventsEquipLabel')}:</strong> {evt.equipmentNeeded}</span>
+                        <span><strong>{t('eventsEquipLabel')}:</strong> {displayEvt.equipmentNeeded}</span>
                       </div>
                     </div>
 
@@ -567,7 +589,7 @@ export const EventsView: React.FC = () => {
                           </a>
                         ) : (
                           <button
-                            onClick={() => handleOpenCalendarSync(evt)}
+                            onClick={() => handleOpenCalendarSync(displayEvt)}
                             className="px-4 py-2 rounded-2xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-extrabold text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer transition-all shadow-md border border-[#7DD3FC]/50"
                           >
                             <span className="material-symbols-outlined text-base">calendar_add_on</span>

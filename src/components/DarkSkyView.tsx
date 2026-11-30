@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DARKSKY_ZONES, DarkSkyZone } from '../data/darkSkyData';
 import { useLanguage } from '../context/LanguageContext';
-import { getRegionImage } from '../lib/regionImages';
 import {
   watchLivePosition,
   buildGoogleMapsDirectionsUrl,
@@ -11,9 +10,9 @@ import {
   translateCountry,
   translateContinent,
   translateDarkSkyCategory,
-  translateRegionInfo,
   matchesMultilingualSearch,
 } from '../lib/locationI18n';
+import { localizeDarkSkyZone } from '../lib/dataI18n';
 
 interface DarkSkyViewProps {
   onGoBack?: () => void;
@@ -147,9 +146,11 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
       return false;
     }
     if (!searchQuery.trim()) return true;
+    const localized = localizeDarkSkyZone(zone, language);
     return matchesMultilingualSearch(searchQuery, [
       zone.name,
       zone.region,
+      localized.region,
       zone.country,
       translateCountry(zone.country, language),
       zone.continent,
@@ -157,7 +158,9 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
       zone.categoryLabel,
       translateDarkSkyCategory(zone.categoryLabel, language),
       zone.description,
+      localized.description,
       ...zone.highlights,
+      ...localized.highlights,
     ]);
   });
 
@@ -538,110 +541,14 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
         </div>
       )}
 
-      {/* Territorial / Regional Hero Banner for DarkSky */}
-      {(() => {
-        let activeCountry: string | undefined = selectedCountry !== 'todos' ? selectedCountry : undefined;
-        let activeRegion: string | undefined = searchQuery || undefined;
-
-        if (!activeCountry && searchQuery) {
-          const q = searchQuery.toLowerCase();
-          for (const c of Object.keys(LEGENDARY_ENCLAVES_BY_COUNTRY)) {
-            if (c !== 'global' && q.includes(c.toLowerCase())) {
-              activeCountry = c;
-              break;
-            }
-          }
-          if (!activeCountry) {
-            if (q.includes('chile') || q.includes('chili') || q.includes('cile') || q.includes('atacama') || q.includes('paranal') || q.includes('elqui') || q.includes('challes') || q.includes('fray')) activeCountry = 'Chile';
-            else if (q.includes('argentina') || q.includes('argentine') || q.includes('argentinien') || q.includes('leoncito') || q.includes('villavicencio') || q.includes('mendoza') || q.includes('barreal')) activeCountry = 'Argentina';
-            else if (q.includes('españa') || q.includes('espana') || q.includes('spain') || q.includes('espagne') || q.includes('spanien') || q.includes('spagna') || q.includes('aiguamolls') || q.includes('andaluc')) activeCountry = 'España';
-            else if (q.includes('portugal') || q.includes('portogallo') || q.includes('alqueva')) activeCountry = 'Portugal';
-            else if (q.includes('eeuu') || q.includes('usa') || q.includes('united states') || q.includes('stati uniti') || q.includes('etats') || q.includes('canyon')) activeCountry = 'Estados Unidos';
-            else if (q.includes('canada') || q.includes('kanada') || q.includes('jasper')) activeCountry = 'Canadá';
-            else if (q.includes('mexico') || q.includes('mexique') || q.includes('san pedro martir')) activeCountry = 'México';
-            else if (q.includes('colombia') || q.includes('colombie') || q.includes('tatacoa')) activeCountry = 'Colombia';
-            else if (q.includes('brasil') || q.includes('brazil') || q.includes('bresil') || q.includes('desengano')) activeCountry = 'Brasil';
-            else if (q.includes('reino unido') || q.includes('uk') || q.includes('united kingdom') || q.includes('royaume')) activeCountry = 'Reino Unido';
-            else if (q.includes('alemania') || q.includes('germany') || q.includes('allemagne') || q.includes('deutschland') || q.includes('germania')) activeCountry = 'Alemania';
-            else if (q.includes('austria') || q.includes('autriche') || q.includes('osterreich')) activeCountry = 'Austria';
-            else if (q.includes('irlanda') || q.includes('ireland') || q.includes('irlande')) activeCountry = 'Irlanda';
-            else if (q.includes('francia') || q.includes('france') || q.includes('frankreich')) activeCountry = 'Francia';
-            else if (q.includes('nueva zelanda') || q.includes('new zealand') || q.includes('neuseeland')) activeCountry = 'Nueva Zelanda';
-            else if (q.includes('australia') || q.includes('australie')) activeCountry = 'Australia';
-            else if (q.includes('japon') || q.includes('japan') || q.includes('giappone')) activeCountry = 'Japón';
-            else if (q.includes('china') || q.includes('chine')) activeCountry = 'China';
-            else if (q.includes('taiwan')) activeCountry = 'Taiwán';
-            else if (q.includes('india') || q.includes('inde')) activeCountry = 'India';
-            else if (q.includes('corea') || q.includes('korea')) activeCountry = 'Corea del Sur';
-            else if (q.includes('namibia') || q.includes('namibie')) activeCountry = 'Namibia';
-            else if (q.includes('jordania') || q.includes('jordan') || q.includes('jordanie')) activeCountry = 'Jordania';
-            else if (filteredZones.length > 0) activeCountry = filteredZones[0].country;
-          }
-        }
-
-        if (!activeCountry) {
-          if (filteredZones.length > 0) {
-            activeCountry = filteredZones[0].country;
-            if (!activeRegion) {
-              activeRegion = filteredZones[0].region;
-            }
-          } else {
-            activeCountry = 'Chile';
-          }
-        }
-
-        const rawRegionInfo = getRegionImage({
-          country: activeCountry,
-          region: activeRegion,
-          category: 'DarkSky',
-        });
-        if (!rawRegionInfo) return null;
-        const activeRegionInfo = translateRegionInfo(rawRegionInfo, language);
-        return (
-          <div className="rounded-3xl overflow-hidden border border-cyan-400/40 shadow-2xl bg-gradient-to-br from-[#120826] via-[#1a0f35] to-[#0c051a] mb-8 relative">
-            <div className="relative h-60 sm:h-72 w-full overflow-hidden">
-              <img
-                src={activeRegionInfo.imageUrl}
-                alt={activeRegionInfo.nombre_localizacion_principal}
-                className="w-full h-full object-cover"
-                loading="lazy"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#0c051a] via-[#0c051a]/50 to-transparent" />
-              <div className="absolute top-4 left-4 bg-black/75 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-cyan-400/40 text-[11px] font-extrabold text-cyan-300 shadow-lg flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm text-cyan-300">image</span>
-                {t('dsRepImgLabel')}: {activeRegionInfo.region || activeRegionInfo.pais}
-              </div>
-              <div className="absolute bottom-4 left-4 right-4 space-y-1">
-                <span className="text-xs uppercase font-extrabold text-cyan-300 tracking-wider block font-['JetBrains_Mono']">
-                  {activeRegionInfo.pais} {activeRegionInfo.region ? `• ${activeRegionInfo.region}` : ''}
-                </span>
-                <h2 className="text-xl sm:text-2xl font-black text-white font-['Plus_Jakarta_Sans'] drop-shadow-md">
-                  {activeRegionInfo.nombre_localizacion_principal}
-                </h2>
-                <p className="text-xs sm:text-sm text-white/90 line-clamp-2 max-w-3xl drop-shadow">
-                  {activeRegionInfo.descripcion_imagen_generica}
-                </p>
-              </div>
-            </div>
-            <div className="px-5 py-3 bg-black/60 border-t border-cyan-400/20 flex flex-wrap items-center justify-between text-xs text-cyan-200 gap-2">
-              <span className="flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm text-cyan-300">verified</span>
-                {t('dsTerritoryHint')}
-              </span>
-              <span className="font-['JetBrains_Mono'] font-bold text-amber-300 bg-black/50 px-2.5 py-0.5 rounded-lg border border-white/10">
-                {filteredZones.length} {t('dsSanctuariesSuffix')}
-              </span>
-            </div>
-          </div>
-        );
-      })()}
-
       {/* Grid of DarkSky Places */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredZones.map((zone) => {
+          const displayZone = localizeDarkSkyZone(zone, language);
           const distanceKm = userCoords
             ? calculateDistanceKm(userCoords.lat, userCoords.lng, zone.latitude, zone.longitude)
             : null;
+          const showOwnPhoto = Boolean(zone.imageUrl);
 
           return (
             <div
@@ -649,48 +556,97 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
               className="group rounded-3xl overflow-hidden bg-[#180E2B]/85 border border-cyan-500/30 hover:border-cyan-400 transition-all duration-300 shadow-xl flex flex-col justify-between hover:shadow-cyan-500/20"
             >
               <div>
-                {/* Technical Header (No individual photo) */}
-                <div className="p-5 pb-3 bg-gradient-to-br from-[#1a0e30] via-[#20123c] to-[#120822] border-b border-cyan-500/30">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-full bg-cyan-950/90 text-cyan-300 border border-cyan-400/50 text-[10px] font-extrabold tracking-wider uppercase shadow-sm">
-                        {translateDarkSkyCategory(zone.categoryLabel, language)}
-                      </span>
-                      <span className="px-2.5 py-0.5 rounded-full bg-black/70 text-amber-300 border border-amber-400/40 text-[10px] font-extrabold">
-                        Bortle {zone.bortleClass}
-                      </span>
+                {showOwnPhoto ? (
+                  <>
+                    <div className="relative h-44 bg-[#120822] overflow-hidden">
+                      <img
+                        src={zone.imageUrl}
+                        alt={zone.name}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#120822] via-transparent to-black/35" />
+                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="px-2.5 py-0.5 rounded-full bg-cyan-950/90 backdrop-blur-md text-cyan-300 border border-cyan-400/50 text-[10px] font-extrabold tracking-wider uppercase shadow-sm">
+                            {translateDarkSkyCategory(zone.categoryLabel, language)}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full bg-black/75 backdrop-blur-md text-amber-300 border border-amber-400/40 text-[10px] font-extrabold">
+                            Bortle {zone.bortleClass}
+                          </span>
+                        </div>
+                        {distanceKm !== null && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-950/90 backdrop-blur-md border border-emerald-400/60 text-emerald-300 text-[10px] font-extrabold shrink-0">
+                            {distanceKm.toLocaleString()} km
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    {distanceKm !== null && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/60 text-emerald-300 text-[10px] font-extrabold">
-                        {distanceKm.toLocaleString()} km
-                      </span>
-                    )}
-                  </div>
+                    <div className="px-5 pt-3 pb-3 bg-gradient-to-br from-[#1a0e30] via-[#20123c] to-[#120822] border-b border-cyan-500/30">
+                      <div className="grid grid-cols-3 gap-2 text-xs font-['JetBrains_Mono']">
+                        <div className="bg-black/50 p-2 rounded-xl border border-white/10">
+                          <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsSqmLabel')}</span>
+                          <span className="text-white font-black text-sm">{zone.sqm.toFixed(2)}</span>
+                        </div>
+                        <div className="bg-black/50 p-2 rounded-xl border border-white/10">
+                          <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsProtectedAreaLabel')}</span>
+                          <span className="text-white font-black text-[11px] truncate block">{zone.areaKm2 ? `${zone.areaKm2.toLocaleString()} km²` : t('dsProtectedBadge')}</span>
+                        </div>
+                        <div className="bg-black/50 p-2 rounded-xl border border-white/10">
+                          <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsYearLabel')}</span>
+                          <span className="text-white font-black text-sm">{zone.designationYear}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  /* Technical Header (No individual photo) */
+                  <div className="p-5 pb-3 bg-gradient-to-br from-[#1a0e30] via-[#20123c] to-[#120822] border-b border-cyan-500/30">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2.5 py-0.5 rounded-full bg-cyan-950/90 text-cyan-300 border border-cyan-400/50 text-[10px] font-extrabold tracking-wider uppercase shadow-sm">
+                          {translateDarkSkyCategory(zone.categoryLabel, language)}
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-full bg-black/70 text-amber-300 border border-amber-400/40 text-[10px] font-extrabold">
+                          Bortle {zone.bortleClass}
+                        </span>
+                      </div>
+                      {distanceKm !== null && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/60 text-emerald-300 text-[10px] font-extrabold">
+                          {distanceKm.toLocaleString()} km
+                        </span>
+                      )}
+                    </div>
 
-                  <div>
-                    <div className="flex items-center gap-1 text-[11px] text-cyan-300/90 font-bold mb-0.5 font-['JetBrains_Mono']">
-                      <span>{zone.region} • {translateCountry(zone.country, language)}</span>
+                    <div>
+                      <div className="flex items-center gap-1 text-[11px] text-cyan-300/90 font-bold mb-0.5 font-['JetBrains_Mono']">
+                        <span>{displayZone.region} • {translateCountry(zone.country, language)}</span>
+                      </div>
+                      <h3 className="text-lg font-black text-white font-['Plus_Jakarta_Sans'] group-hover:text-cyan-200 transition-colors leading-tight">
+                        {zone.name}
+                      </h3>
                     </div>
-                    <h3 className="text-lg font-black text-white font-['Plus_Jakarta_Sans'] group-hover:text-cyan-200 transition-colors leading-tight">
-                      {zone.name}
-                    </h3>
-                  </div>
 
-                  <div className="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-white/10 text-xs font-['JetBrains_Mono']">
-                    <div className="bg-black/50 p-2 rounded-xl border border-white/10">
-                      <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsSqmLabel')}</span>
-                      <span className="text-white font-black text-sm">{zone.sqm.toFixed(2)}</span>
-                    </div>
-                    <div className="bg-black/50 p-2 rounded-xl border border-white/10">
-                      <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsProtectedAreaLabel')}</span>
-                      <span className="text-white font-black text-[11px] truncate block">{zone.areaKm2 ? `${zone.areaKm2.toLocaleString()} km²` : t('dsProtectedBadge')}</span>
-                    </div>
-                    <div className="bg-black/50 p-2 rounded-xl border border-white/10">
-                      <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsYearLabel')}</span>
-                      <span className="text-white font-black text-sm">{zone.designationYear}</span>
+                    <div className="grid grid-cols-3 gap-2 mt-3 pt-2.5 border-t border-white/10 text-xs font-['JetBrains_Mono']">
+                      <div className="bg-black/50 p-2 rounded-xl border border-white/10">
+                        <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsSqmLabel')}</span>
+                        <span className="text-white font-black text-sm">{zone.sqm.toFixed(2)}</span>
+                      </div>
+                      <div className="bg-black/50 p-2 rounded-xl border border-white/10">
+                        <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsProtectedAreaLabel')}</span>
+                        <span className="text-white font-black text-[11px] truncate block">{zone.areaKm2 ? `${zone.areaKm2.toLocaleString()} km²` : t('dsProtectedBadge')}</span>
+                      </div>
+                      <div className="bg-black/50 p-2 rounded-xl border border-white/10">
+                        <span className="text-cyan-300 block text-[9px] uppercase font-bold">{t('dsYearLabel')}</span>
+                        <span className="text-white font-black text-sm">{zone.designationYear}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
+                )}
 
                 {/* Body */}
                 <div className="p-5 space-y-3">
@@ -698,7 +654,7 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
                     <div className="flex items-center gap-1.5 text-xs text-cyan-300/90 font-bold mb-1">
                       <span className="material-symbols-outlined text-sm">location_on</span>
                       <span>
-                        {zone.region} • {translateCountry(zone.country, language)} ({translateContinent(zone.continent, language)})
+                        {displayZone.region} • {translateCountry(zone.country, language)} ({translateContinent(zone.continent, language)})
                       </span>
                     </div>
                     <h3 className="text-lg font-extrabold text-white font-['Plus_Jakarta_Sans'] group-hover:text-cyan-200 transition-colors leading-snug">
@@ -707,12 +663,12 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
                   </div>
 
                   <p className="text-xs text-white/80 line-clamp-3 leading-relaxed">
-                    {zone.description}
+                    {displayZone.description}
                   </p>
 
                   {/* Highlights preview */}
                   <div className="pt-1 space-y-1">
-                    {zone.highlights.slice(0, 2).map((h, i) => (
+                    {displayZone.highlights.slice(0, 2).map((h, i) => (
                       <div key={i} className="flex items-start gap-1.5 text-[11px] text-[#BAE6FD]">
                         <span className="text-cyan-400 font-bold shrink-0">✓</span>
                         <span className="line-clamp-1">{h}</span>
@@ -770,7 +726,10 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
       )}
 
       {/* DETAIL MODAL FOR SELECTED DARKSKY ZONE */}
-      {selectedZone && (
+      {(() => {
+        const activeZone = selectedZone ? localizeDarkSkyZone(selectedZone, language) : null;
+        if (!activeZone) return null;
+        return (
         <div
           className="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fadeIn"
           onClick={() => setSelectedZone(null)}
@@ -784,17 +743,17 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
               <div>
                 <div className="flex items-center gap-2 mb-1">
                   <span className="px-2.5 py-0.5 rounded-full bg-cyan-950 text-cyan-300 border border-cyan-400/50 text-[10px] font-extrabold uppercase tracking-wider inline-block">
-                    {translateDarkSkyCategory(selectedZone.categoryLabel, language)}
+                    {translateDarkSkyCategory(activeZone.categoryLabel, language)}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-black/60 text-white/80 border border-white/20 text-[10px] font-bold">
-                    {translateContinent(selectedZone.continent, language)} • {t('dsDesignatedIn')} {selectedZone.designationYear}
+                    {translateContinent(activeZone.continent, language)} • {t('dsDesignatedIn')} {activeZone.designationYear}
                   </span>
                 </div>
                 <h2 className="text-xl sm:text-2xl font-extrabold text-white font-['Plus_Jakarta_Sans']">
-                  {selectedZone.name}
+                  {activeZone.name}
                 </h2>
                 <p className="text-xs text-cyan-200/90 font-bold mt-0.5">
-                  {selectedZone.region} ({translateCountry(selectedZone.country, language)})
+                  {activeZone.region} ({translateCountry(activeZone.country, language)})
                 </p>
               </div>
 
@@ -810,42 +769,44 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
             {/* Scrollable Content */}
             <div className="overflow-y-auto space-y-4 py-4 pr-1 text-xs">
               {/* Image banner */}
-              {(() => {
-                const rawRegImg = getRegionImage(selectedZone);
-                const regImg = rawRegImg ? translateRegionInfo(rawRegImg, language) : null;
-                const displayImg = regImg?.imageUrl || selectedZone.imageUrl;
-                return (
-                  <div className="relative h-56 rounded-2xl overflow-hidden border border-white/10 shadow-md bg-black">
-                    <img
-                      src={displayImg}
-                      alt={selectedZone.name}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
-                    {regImg && (
-                      <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-md px-3 py-1 rounded-full border border-cyan-400/40 text-[10px] font-bold text-cyan-300">
-                        🌄 {t('dsTerritoryPrefix')} {regImg.region || selectedZone.region} ({regImg.nombre_localizacion_principal})
-                      </div>
-                    )}
-                    <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white font-['JetBrains_Mono'] text-xs">
-                      <span className="bg-black/70 px-2.5 py-1 rounded-lg backdrop-blur-sm border border-white/20">
-                        Bortle {selectedZone.bortleClass} (SQM: {selectedZone.sqm})
-                      </span>
-                      <span className="bg-black/70 px-2.5 py-1 rounded-lg backdrop-blur-sm border border-white/20">
-                        📍 {selectedZone.latitude.toFixed(4)}°, {selectedZone.longitude.toFixed(4)}°
-                      </span>
-                    </div>
+              {activeZone.imageUrl ? (
+                <div className="relative h-56 rounded-2xl overflow-hidden border border-white/10 shadow-md bg-black">
+                  <img
+                    src={activeZone.imageUrl}
+                    alt={activeZone.name}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                    onError={(e) => {
+                      e.currentTarget.style.display = 'none';
+                    }}
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-transparent" />
+                  <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-white font-['JetBrains_Mono'] text-xs">
+                    <span className="bg-black/70 px-2.5 py-1 rounded-lg backdrop-blur-sm border border-white/20">
+                      Bortle {activeZone.bortleClass} (SQM: {activeZone.sqm})
+                    </span>
+                    <span className="bg-black/70 px-2.5 py-1 rounded-lg backdrop-blur-sm border border-white/20">
+                      📍 {activeZone.latitude.toFixed(4)}°, {activeZone.longitude.toFixed(4)}°
+                    </span>
                   </div>
-                );
-              })()}
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-white font-['JetBrains_Mono'] text-xs bg-white/5 p-3 rounded-2xl border border-white/10">
+                  <span className="bg-black/60 px-2.5 py-1 rounded-lg border border-white/15">
+                    Bortle {activeZone.bortleClass} (SQM: {activeZone.sqm})
+                  </span>
+                  <span className="bg-black/60 px-2.5 py-1 rounded-lg border border-white/15">
+                    📍 {activeZone.latitude.toFixed(4)}°, {activeZone.longitude.toFixed(4)}°
+                  </span>
+                </div>
+              )}
 
               {/* Description */}
               <div className="bg-white/5 p-4 rounded-2xl border border-white/10 space-y-1.5">
                 <h4 className="text-xs font-extrabold text-cyan-300 uppercase tracking-wider font-['JetBrains_Mono']">
                   {t('dsDescTitle')}
                 </h4>
-                <p className="text-xs text-white/90 leading-relaxed">{selectedZone.description}</p>
+                <p className="text-xs text-white/90 leading-relaxed">{activeZone.description}</p>
               </div>
 
               {/* Key Highlights */}
@@ -854,7 +815,7 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
                   {t('dsCriteriaTitle')}
                 </h4>
                 <ul className="space-y-1.5">
-                  {selectedZone.highlights.map((h, idx) => (
+                  {activeZone.highlights.map((h, idx) => (
                     <li key={idx} className="flex items-start gap-2 text-white/90">
                       <span className="material-symbols-outlined text-sm text-cyan-400 shrink-0 mt-0.5">
                         verified
@@ -871,7 +832,7 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
                   {t('dsSitesTitle')}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {selectedZone.keyObservingSites.map((site, idx) => (
+                  {activeZone.keyObservingSites.map((site, idx) => (
                     <div
                       key={idx}
                       className="p-2.5 rounded-xl bg-black/40 border border-cyan-400/20 flex items-center gap-2"
@@ -886,15 +847,15 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
               {/* Best Season */}
               <div className="p-3 rounded-2xl bg-cyan-950/40 border border-cyan-500/30 flex items-center justify-between text-xs">
                 <span className="font-bold text-cyan-200">{t('dsBestSeasonLabel')}:</span>
-                <span className="font-extrabold text-white">{selectedZone.bestSeason}</span>
+                <span className="font-extrabold text-white">{activeZone.bestSeason}</span>
               </div>
             </div>
 
             {/* Modal Footer */}
             <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3 shrink-0">
-              {selectedZone.officialUrl && (
+              {activeZone.officialUrl && (
                 <a
-                  href={selectedZone.officialUrl}
+                  href={activeZone.officialUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs flex items-center gap-1.5 transition-all"
@@ -905,7 +866,7 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
               )}
 
               <a
-                href={buildGoogleMapsDirectionsUrl(selectedZone.latitude, selectedZone.longitude, userCoords)}
+                href={buildGoogleMapsDirectionsUrl(activeZone.latitude, activeZone.longitude, userCoords)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-black font-extrabold text-xs flex items-center gap-1.5 transition-all shadow-md ml-auto cursor-pointer"
@@ -916,7 +877,8 @@ export const DarkSkyView: React.FC<DarkSkyViewProps> = ({ onGoBack, onGoHome }) 
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

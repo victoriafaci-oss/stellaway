@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AURORAS_DATA, AuroraSpot } from '../data/aurorasData';
 import { useLanguage } from '../context/LanguageContext';
-import { getRegionImage } from '../lib/regionImages';
 import {
   watchLivePosition,
   buildGoogleMapsDirectionsUrl,
@@ -17,9 +16,14 @@ import {
   translateCountry,
   translateAuroraFrequency,
   translateBortleText,
-  translateRegionInfo,
   matchesMultilingualSearch,
 } from '../lib/locationI18n';
+import {
+  localizeAuroraSpot,
+  translateKpStatusLabel,
+  getNoaaUnavailableText,
+  getNoaaOvalLabel,
+} from '../lib/dataI18n';
 
 interface AurorasViewProps {
   onGoBack?: () => void;
@@ -146,15 +150,19 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
       return false;
     }
     if (!searchQuery.trim()) return true;
+    const localized = localizeAuroraSpot(spot, language);
     return matchesMultilingualSearch(searchQuery, [
       spot.name,
       spot.region,
+      localized.region,
       spot.country,
       translateCountry(spot.country, language),
       spot.frequencyLabel,
       translateAuroraFrequency(spot.frequencyLabel, language),
       spot.description,
+      localized.description,
       ...spot.highlights,
+      ...localized.highlights,
     ]);
   });
 
@@ -227,7 +235,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                     }`}
                   >
                     ● NOAA Kp {liveKp.kpIndex.toFixed(1)} / 9
-                    {liveKp.kpIndex >= 5 ? ' · Tormenta Geomagnética' : liveKp.kpIndex >= 3 ? ' · Actividad Moderada' : ' · Calma'}
+                    {translateKpStatusLabel(liveKp.kpIndex, language)}
                   </span>
                   {liveKp.timeTagUTC && (
                     <span className="text-white/60 font-mono">
@@ -237,7 +245,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                 </>
               ) : (
                 <span className="px-2.5 py-1 rounded-xl bg-black/40 border border-white/15 text-white/70 font-mono">
-                  NOAA SWPC Kp: no disponible
+                  {getNoaaUnavailableText(language)}
                 </span>
               )}
               <a
@@ -246,7 +254,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                 rel="noopener noreferrer"
                 className="px-2.5 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-sky-200 font-bold inline-flex items-center gap-1 transition-colors"
               >
-                <span>NOAA Óvalo 30 min</span>
+                <span>{getNoaaOvalLabel(language)}</span>
                 <span className="material-symbols-outlined text-xs">open_in_new</span>
               </a>
             </div>
@@ -456,89 +464,6 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
         })()}
       </div>
 
-      {/* Territorial / Regional Hero Banner for Auroras */}
-      {(() => {
-        let activeCountry: string | undefined = selectedCountry !== 'todos' ? selectedCountry : undefined;
-        let activeRegion: string | undefined = searchQuery || undefined;
-
-        if (!activeCountry && searchQuery) {
-          const q = searchQuery.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-          if (q.includes('noruega') || q.includes('norway') || q.includes('norvege') || q.includes('norwegen') || q.includes('norvegia') || q.includes('troms') || q.includes('lofot') || q.includes('svalbard') || q.includes('senja') || q.includes('alta') || q.includes('nordkapp')) activeCountry = 'Noruega';
-          else if (q.includes('suecia') || q.includes('sweden') || q.includes('suede') || q.includes('schweden') || q.includes('svezia') || q.includes('abisko') || q.includes('kiruna') || q.includes('jukkasjarvi') || q.includes('porjus')) activeCountry = 'Suecia';
-          else if (q.includes('finlandia') || q.includes('finland') || q.includes('finlande') || q.includes('finnland') || q.includes('laponia') || q.includes('lapland') || q.includes('lapponia') || q.includes('rovaniemi') || q.includes('inari') || q.includes('saariselka')) activeCountry = 'Finlandia';
-          else if (q.includes('islandia') || q.includes('iceland') || q.includes('islande') || q.includes('islanda') || q.includes('reykjavik') || q.includes('thingvellir') || q.includes('vik') || q.includes('kirkjufell')) activeCountry = 'Islandia';
-          else if (q.includes('canada') || q.includes('kanada') || q.includes('yellowknife') || q.includes('whitehorse') || q.includes('yukon') || q.includes('churchill')) activeCountry = 'Canadá';
-          else if (q.includes('alaska') || q.includes('fairbanks') || q.includes('eeuu') || q.includes('usa') || q.includes('united states') || q.includes('estados unidos') || q.includes('denali')) activeCountry = 'Estados Unidos';
-          else if (q.includes('rusia') || q.includes('russia') || q.includes('russie') || q.includes('russland') || q.includes('murmansk') || q.includes('teriberka') || q.includes('kola')) activeCountry = 'Rusia';
-          else if (q.includes('nueva zelanda') || q.includes('new zealand') || q.includes('nouvelle-zelande') || q.includes('neuseeland') || q.includes('rakiura') || q.includes('stewart') || q.includes('tekapo')) activeCountry = 'Nueva Zelanda';
-          else if (q.includes('australia') || q.includes('australie') || q.includes('australien') || q.includes('tasmania') || q.includes('hobart') || q.includes('cradle')) activeCountry = 'Australia';
-          else if (q.includes('chile') || q.includes('chili') || q.includes('cile') || q.includes('patagonia') || q.includes('punta arenas') || q.includes('paine')) activeCountry = 'Chile';
-          else if (q.includes('argentina') || q.includes('argentine') || q.includes('argentinien') || q.includes('tierra del fuego') || q.includes('ushuaia')) activeCountry = 'Argentina';
-          else if (q.includes('antartida') || q.includes('antarctica') || q.includes('antarctique') || q.includes('antartide') || q.includes('antarktis') || q.includes('ohiggins')) activeCountry = 'Antártida';
-          else if (q.includes('georgia')) activeCountry = 'Islas Georgias del Sur';
-          else if (q.includes('malvina') || q.includes('falkland') || q.includes('malouines')) activeCountry = 'Islas Malvinas';
-          else if (filteredSpots.length > 0) activeCountry = filteredSpots[0].country;
-        }
-
-        if (!activeCountry) {
-          if (filteredSpots.length > 0) {
-            activeCountry = filteredSpots[0].country;
-            if (!activeRegion) {
-              activeRegion = filteredSpots[0].region;
-            }
-          } else {
-            activeCountry = selectedHemisphere === 'sur' ? 'Nueva Zelanda' : 'Noruega';
-          }
-        }
-
-        const rawRegionInfo = getRegionImage({
-          country: activeCountry,
-          region: activeRegion,
-          category: selectedHemisphere === 'sur' ? 'Aurora Austral' : 'Aurora Boreal',
-          hemisphere: selectedHemisphere !== 'todos' ? selectedHemisphere : undefined,
-          isAurora: true,
-        });
-        const activeRegionInfo = rawRegionInfo ? translateRegionInfo(rawRegionInfo, language) : null;
-        if (!activeRegionInfo) return null;
-        return (
-          <div className="rounded-3xl overflow-hidden border border-[#38BDF8]/40 shadow-2xl bg-gradient-to-br from-[#0b1b33] via-[#09152b] to-[#040b17] mb-8 relative">
-            <div className="relative h-60 sm:h-72 w-full overflow-hidden">
-              <img
-                src={activeRegionInfo.imageUrl}
-                alt={activeRegionInfo.nombre_localizacion_principal}
-                className="w-full h-full object-cover"
-                loading="lazy"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#040b17] via-[#040b17]/50 to-transparent" />
-              <div className="absolute top-4 left-4 bg-black/75 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-sky-400/40 text-[11px] font-extrabold text-sky-300 shadow-lg flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm text-sky-300">image</span>
-                {t('auRepImgLabel')}: {activeRegionInfo.region || activeRegionInfo.pais}
-              </div>
-              <div className="absolute bottom-4 left-4 right-4 space-y-1">
-                <span className="text-xs uppercase font-extrabold text-[#7DD3FC] tracking-wider block font-['JetBrains_Mono']">
-                  {activeRegionInfo.pais} {activeRegionInfo.region ? `• ${activeRegionInfo.region}` : ''}
-                </span>
-                <h2 className="text-xl sm:text-2xl font-black text-white font-['Plus_Jakarta_Sans'] drop-shadow-md">
-                  {activeRegionInfo.nombre_localizacion_principal}
-                </h2>
-                <p className="text-xs sm:text-sm text-white/90 line-clamp-2 max-w-3xl drop-shadow">
-                  {activeRegionInfo.descripcion_imagen_generica}
-                </p>
-              </div>
-            </div>
-            <div className="px-5 py-3 bg-black/60 border-t border-sky-400/20 flex flex-wrap items-center justify-between text-xs text-sky-200 gap-2">
-              <span className="flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-sm text-[#38BDF8]">verified</span>
-                {t('auTerritoryHint')}
-              </span>
-              <span className="font-['JetBrains_Mono'] font-bold text-amber-300 bg-black/50 px-2.5 py-0.5 rounded-lg border border-white/10">
-                {filteredSpots.length} {t('auCatalogedSuffix')}
-              </span>
-            </div>
-          </div>
-        );
-      })()}
-
       {/* MAP VIEW */}
       {viewMode === 'map' && (
         <div className="mb-8 rounded-3xl bg-[#080315] border-2 border-[#38BDF8]/40 p-4 sm:p-6 shadow-2xl relative overflow-hidden backdrop-blur-xl">
@@ -619,13 +544,14 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
       {/* GRID VIEW */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredSpots.map((spot) => {
+          const displaySpot = localizeAuroraSpot(spot, language);
           const isBoreal = spot.hemisphere === 'norte';
           const distance = userCoords
             ? calculateDistanceKm(userCoords.lat, userCoords.lng, spot.latitude, spot.longitude)
             : null;
           const localizedCountry = translateCountry(spot.country, language);
           const localizedFrequency = translateAuroraFrequency(spot.frequencyLabel, language);
-          const localizedBortleShort = translateBortleText(spot.bortle.split(' - ')[0], language);
+          const localizedBortleShort = displaySpot.bortle.split(' - ')[0].split(' – ')[0];
 
           return (
             <div
@@ -634,47 +560,88 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
               className="rounded-3xl overflow-hidden bg-gradient-to-b from-[#130B22] to-[#0A0614] border border-[#38BDF8]/40 hover:border-[#7DD3FC] transition-all duration-300 shadow-xl hover:shadow-[0_0_25px_rgba(56,189,248,0.25)] flex flex-col justify-between group cursor-pointer"
             >
               <div>
-                {/* Technical Telemetry Header (No individual photo) */}
-                <div className="p-5 pb-3 bg-gradient-to-br from-[#0c1e3a] via-[#09152b] to-[#040b17] border-b border-[#38BDF8]/30">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span
-                      className={`px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider backdrop-blur-md border shadow-md ${
-                        isBoreal
-                          ? 'bg-[#0284C7]/90 text-white border-[#7DD3FC]'
-                          : 'bg-violet-500/80 text-white border-violet-300'
-                      }`}
-                    >
-                      {isBoreal ? `🌌 ${t('auBorealBadge')}` : `✨ ${t('auAustralBadge')}`}
-                    </span>
-
-                    <span className="px-2 py-0.5 rounded-full bg-black/70 text-amber-300 text-[10px] font-mono font-bold border border-amber-400/30">
-                      {localizedBortleShort}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between text-xs text-white mt-3">
-                    <span className="font-extrabold flex items-center gap-1">
-                      <span className="material-symbols-outlined text-sm text-[#38BDF8]">location_on</span>
-                      {localizedCountry} • {spot.region}
-                    </span>
-                    {distance !== null && (
-                      <span className="text-[11px] font-mono text-[#7DD3FC] font-bold bg-black/60 border border-[#38BDF8]/40 px-2 py-0.5 rounded-full">
-                        {distance.toLocaleString()} km
+                {spot.imageUrl ? (
+                  <>
+                    <div className="relative h-44 bg-[#040b17] overflow-hidden">
+                      <img
+                        src={spot.imageUrl}
+                        alt={spot.name}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-[#040b17] via-transparent to-black/35" />
+                      <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
+                        <span
+                          className={`px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider backdrop-blur-md border shadow-md ${
+                            isBoreal
+                              ? 'bg-[#0284C7]/90 text-white border-[#7DD3FC]'
+                              : 'bg-violet-500/80 text-white border-violet-300'
+                          }`}
+                        >
+                          {isBoreal ? `🌌 ${t('auBorealBadge')}` : `✨ ${t('auAustralBadge')}`}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-black/75 text-amber-300 text-[10px] font-mono font-bold border border-amber-400/30">
+                          {localizedBortleShort}
+                        </span>
+                      </div>
+                      {distance !== null && (
+                        <span className="absolute bottom-3 right-3 text-[11px] font-mono text-[#7DD3FC] font-bold bg-black/70 border border-[#38BDF8]/40 px-2 py-0.5 rounded-full backdrop-blur-md">
+                          {distance.toLocaleString()} km
+                        </span>
+                      )}
+                    </div>
+                    <div className="px-5 pt-3 pb-2 bg-[#09152b]/60 border-b border-[#38BDF8]/30 text-[11px] font-['JetBrains_Mono'] text-white/75 flex items-center justify-between">
+                      <span>📍 {spot.latitude.toFixed(2)}°, {spot.longitude.toFixed(2)}°</span>
+                      <span className="text-[#7DD3FC] font-bold truncate max-w-[55%]">{localizedCountry}</span>
+                    </div>
+                  </>
+                ) : (
+                  /* Technical Telemetry Header (No individual photo) */
+                  <div className="p-5 pb-3 bg-gradient-to-br from-[#0c1e3a] via-[#09152b] to-[#040b17] border-b border-[#38BDF8]/30">
+                    <div className="flex items-center justify-between gap-2 mb-2">
+                      <span
+                        className={`px-3 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider backdrop-blur-md border shadow-md ${
+                          isBoreal
+                            ? 'bg-[#0284C7]/90 text-white border-[#7DD3FC]'
+                            : 'bg-violet-500/80 text-white border-violet-300'
+                        }`}
+                      >
+                        {isBoreal ? `🌌 ${t('auBorealBadge')}` : `✨ ${t('auAustralBadge')}`}
                       </span>
-                    )}
-                  </div>
 
-                  <div className="mt-2 text-[11px] font-['JetBrains_Mono'] text-white/70 flex items-center justify-between">
-                    <span>📍 {spot.latitude.toFixed(2)}°, {spot.longitude.toFixed(2)}°</span>
-                    <span className="text-[#7DD3FC] font-bold">{localizedFrequency}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-black/70 text-amber-300 text-[10px] font-mono font-bold border border-amber-400/30">
+                        {localizedBortleShort}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs text-white mt-3">
+                      <span className="font-extrabold flex items-center gap-1">
+                        <span className="material-symbols-outlined text-sm text-[#38BDF8]">location_on</span>
+                        {localizedCountry} • {displaySpot.region}
+                      </span>
+                      {distance !== null && (
+                        <span className="text-[11px] font-mono text-[#7DD3FC] font-bold bg-black/60 border border-[#38BDF8]/40 px-2 py-0.5 rounded-full">
+                          {distance.toLocaleString()} km
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="mt-2 text-[11px] font-['JetBrains_Mono'] text-white/70 flex items-center justify-between">
+                      <span>📍 {spot.latitude.toFixed(2)}°, {spot.longitude.toFixed(2)}°</span>
+                      <span className="text-[#7DD3FC] font-bold">{localizedFrequency}</span>
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Card Content */}
                 <div className="p-5 space-y-3">
                   <div>
                     <span className="text-[10px] font-black uppercase tracking-wider text-[#7DD3FC] font-['JetBrains_Mono'] block mb-0.5">
-                      {spot.region} • {localizedFrequency}
+                      {displaySpot.region} • {localizedFrequency}
                     </span>
                     <h3 className="text-lg font-black text-white group-hover:text-[#7DD3FC] transition-colors font-['Plus_Jakarta_Sans'] leading-tight">
                       {spot.name}
@@ -682,17 +649,17 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                   </div>
 
                   <p className="text-xs text-[#e1e3e4]/80 line-clamp-2 leading-relaxed">
-                    {spot.description}
+                    {displaySpot.description}
                   </p>
 
                   <div className="space-y-1.5 pt-2 border-t border-white/10 text-xs">
                     <div className="flex items-center gap-2 text-white/90">
                       <span className="material-symbols-outlined text-sm text-[#38BDF8]">calendar_month</span>
-                      <span className="truncate">{spot.bestSeason}</span>
+                      <span className="truncate">{displaySpot.bestSeason}</span>
                     </div>
                     <div className="flex items-center gap-2 text-white/90">
                       <span className="material-symbols-outlined text-sm text-[#38BDF8]">explore</span>
-                      <span className="truncate">{spot.orientation}</span>
+                      <span className="truncate">{displaySpot.orientation}</span>
                     </div>
                   </div>
                 </div>
@@ -739,7 +706,10 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
       )}
 
       {/* DETAIL MODAL */}
-      {selectedSpot && (
+      {(() => {
+        const activeSpot = selectedSpot ? localizeAuroraSpot(selectedSpot, language) : null;
+        if (!activeSpot) return null;
+        return (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto animate-fadeIn"
           onClick={() => setSelectedSpot(null)}
@@ -748,71 +718,90 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
             className="relative w-full max-w-2xl bg-[#090414] text-white rounded-3xl border-2 border-[#38BDF8]/60 shadow-[0_0_50px_rgba(56,189,248,0.35)] overflow-hidden my-auto max-h-[90vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Image Header with Regional Image */}
-            {(() => {
-              const rawRegImg = getRegionImage({ ...selectedSpot, isAurora: true });
-              const regImg = rawRegImg ? translateRegionInfo(rawRegImg, language) : null;
-              const displayImg = regImg?.imageUrl || selectedSpot.imageUrl;
-              return (
-                <div className="relative aspect-[16/9] w-full shrink-0 bg-slate-900 overflow-hidden">
-                  <img
-                    src={displayImg}
-                    alt={selectedSpot.name}
-                    className="w-full h-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#090414] via-transparent to-black/50" />
+            {/* Modal Header (Photo only when spot has its own image) */}
+            {activeSpot.imageUrl ? (
+              <div className="relative aspect-[16/9] w-full shrink-0 bg-slate-900 overflow-hidden">
+                <img
+                  src={activeSpot.imageUrl}
+                  alt={activeSpot.name}
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                  }}
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#090414] via-transparent to-black/50" />
 
-                  {/* Close Button */}
-                  <button
-                    onClick={() => setSelectedSpot(null)}
-                    className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/60 hover:bg-black text-white flex items-center justify-center transition-all cursor-pointer border border-white/30 backdrop-blur-md z-10"
-                    aria-label={t('landingLegalCloseBtn')}
+                <button
+                  onClick={() => setSelectedSpot(null)}
+                  className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/60 hover:bg-black text-white flex items-center justify-center transition-all cursor-pointer border border-white/30 backdrop-blur-md z-10"
+                  aria-label={t('landingLegalCloseBtn')}
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
+
+                <div className="absolute top-4 left-4 flex flex-wrap gap-2">
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider backdrop-blur-md border ${
+                      activeSpot.hemisphere === 'norte'
+                        ? 'bg-[#0284C7] text-white border-[#7DD3FC]'
+                        : 'bg-violet-500 text-white border-violet-300'
+                    }`}
                   >
-                    <span className="material-symbols-outlined text-lg">close</span>
-                  </button>
+                    {activeSpot.hemisphere === 'norte' ? `🌌 ${t('auBorealBadge')}` : `✨ ${t('auAustralBadge')}`}
+                  </span>
 
-                  {/* Badges on modal image */}
-                  <div className="absolute top-4 left-4 flex flex-wrap gap-2">
-                    <span
-                      className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider backdrop-blur-md border ${
-                        selectedSpot.hemisphere === 'norte'
-                          ? 'bg-[#0284C7] text-white border-[#7DD3FC]'
-                          : 'bg-violet-500 text-white border-violet-300'
-                      }`}
-                    >
-                      {selectedSpot.hemisphere === 'norte' ? `🌌 ${t('auBorealBadge')}` : `✨ ${t('auAustralBadge')}`}
-                    </span>
-
-                    <span className="px-3 py-1 rounded-full bg-[#082F49]/80 text-[#7DD3FC] text-xs font-black uppercase tracking-wider border border-[#38BDF8]/50 backdrop-blur-md">
-                      {translateAuroraFrequency(selectedSpot.frequencyLabel, language)}
-                    </span>
-
-                    {regImg && (
-                      <span className="px-2.5 py-1 rounded-full bg-black/75 text-amber-300 text-[10px] font-bold border border-amber-400/40 backdrop-blur-md">
-                        🌄 {t('dsTerritoryPrefix')} {regImg.region || selectedSpot.region}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Spot Title on image */}
-                  <div className="absolute bottom-3 left-4 right-4">
-                    <span className="text-xs font-mono font-bold text-[#7DD3FC] block">
-                      {selectedSpot.region}, {translateCountry(selectedSpot.country, language)}
-                    </span>
-                    <h2 className="text-xl sm:text-3xl font-black text-white font-['Plus_Jakarta_Sans'] leading-tight drop-shadow-md">
-                      {selectedSpot.name}
-                    </h2>
-                  </div>
+                  <span className="px-3 py-1 rounded-full bg-[#082F49]/80 text-[#7DD3FC] text-xs font-black uppercase tracking-wider border border-[#38BDF8]/50 backdrop-blur-md">
+                    {translateAuroraFrequency(activeSpot.frequencyLabel, language)}
+                  </span>
                 </div>
-              );
-            })()}
+
+                <div className="absolute bottom-3 left-4 right-4">
+                  <span className="text-xs font-mono font-bold text-[#7DD3FC] block">
+                    {activeSpot.region}, {translateCountry(activeSpot.country, language)}
+                  </span>
+                  <h2 className="text-xl sm:text-3xl font-black text-white font-['Plus_Jakarta_Sans'] leading-tight drop-shadow-md">
+                    {activeSpot.name}
+                  </h2>
+                </div>
+              </div>
+            ) : (
+              <div className="relative p-5 sm:p-6 pb-4 bg-gradient-to-br from-[#0c1e3a] via-[#09152b] to-[#090414] border-b border-[#38BDF8]/30 shrink-0">
+                <button
+                  onClick={() => setSelectedSpot(null)}
+                  className="absolute top-4 right-4 w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all cursor-pointer border border-white/20"
+                  aria-label={t('landingLegalCloseBtn')}
+                >
+                  <span className="material-symbols-outlined text-lg">close</span>
+                </button>
+                <div className="flex flex-wrap gap-2 mb-3 pr-12">
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-wider border ${
+                      activeSpot.hemisphere === 'norte'
+                        ? 'bg-[#0284C7] text-white border-[#7DD3FC]'
+                        : 'bg-violet-500 text-white border-violet-300'
+                    }`}
+                  >
+                    {activeSpot.hemisphere === 'norte' ? `🌌 ${t('auBorealBadge')}` : `✨ ${t('auAustralBadge')}`}
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-[#082F49]/80 text-[#7DD3FC] text-xs font-black uppercase tracking-wider border border-[#38BDF8]/50">
+                    {translateAuroraFrequency(activeSpot.frequencyLabel, language)}
+                  </span>
+                </div>
+                <span className="text-xs font-mono font-bold text-[#7DD3FC] block">
+                  {activeSpot.region}, {translateCountry(activeSpot.country, language)}
+                </span>
+                <h2 className="text-xl sm:text-2xl font-black text-white font-['Plus_Jakarta_Sans'] leading-tight mt-0.5">
+                  {activeSpot.name}
+                </h2>
+              </div>
+            )}
 
             {/* Modal Body Content */}
             <div className="p-5 sm:p-6 overflow-y-auto space-y-4 text-xs">
               {/* Description */}
               <p className="text-sm text-[#e1e3e4] leading-relaxed">
-                {selectedSpot.description}
+                {activeSpot.description}
               </p>
 
               {/* Info Matrix Card */}
@@ -821,21 +810,21 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                   <span className="text-[10px] text-[#7DD3FC] uppercase tracking-wider font-bold block">
                     {t('auSeasonLabel')}
                   </span>
-                  <span className="text-white font-bold">{selectedSpot.bestSeason}</span>
+                  <span className="text-white font-bold">{activeSpot.bestSeason}</span>
                 </div>
 
                 <div>
                   <span className="text-[10px] text-[#7DD3FC] uppercase tracking-wider font-bold block">
                     {t('auOrientationLabel')}
                   </span>
-                  <span className="text-white font-bold">{selectedSpot.orientation}</span>
+                  <span className="text-white font-bold">{activeSpot.orientation}</span>
                 </div>
 
                 <div>
                   <span className="text-[10px] text-[#7DD3FC] uppercase tracking-wider font-bold block">
                     {t('auLightPollLabel')}
                   </span>
-                  <span className="text-white font-bold">{translateBortleText(selectedSpot.bortle, language)}</span>
+                  <span className="text-white font-bold">{activeSpot.bortle}</span>
                 </div>
 
                 <div>
@@ -843,7 +832,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                     {t('auCoordsLabel')}
                   </span>
                   <span className="text-white font-mono font-bold">
-                    {selectedSpot.latitude.toFixed(4)}°, {selectedSpot.longitude.toFixed(4)}°
+                    {activeSpot.latitude.toFixed(4)}°, {activeSpot.longitude.toFixed(4)}°
                   </span>
                 </div>
               </div>
@@ -854,7 +843,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                   {t('auHighlightsTitle')}:
                 </h4>
                 <ul className="space-y-1.5">
-                  {selectedSpot.highlights.map((h, i) => (
+                  {activeSpot.highlights.map((h, i) => (
                     <li key={i} className="flex items-start gap-2 text-white/90">
                       <span className="material-symbols-outlined text-sm text-[#38BDF8] shrink-0 mt-0.5">
                         check_circle
@@ -870,19 +859,19 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                 <span className="text-[10px] font-black uppercase tracking-wider text-[#7DD3FC] font-['JetBrains_Mono'] block">
                   {t('auAccessTitle')}:
                 </span>
-                <p className="leading-relaxed">{selectedSpot.accessibility}</p>
+                <p className="leading-relaxed">{activeSpot.accessibility}</p>
               </div>
 
               {/* Official Tourism Source */}
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-3 border-t border-white/10 text-xs">
                 <div>
                   <span className="text-[10px] text-white/60 block">{t('auOfficialSourceLabel')}:</span>
-                  <span className="text-[#7DD3FC] font-bold">{selectedSpot.officialSource}</span>
+                  <span className="text-[#7DD3FC] font-bold">{activeSpot.officialSource}</span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                   <a
-                    href={buildClearOutsideUrl(selectedSpot.latitude, selectedSpot.longitude)}
+                    href={buildClearOutsideUrl(activeSpot.latitude, activeSpot.longitude)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3.5 py-2.5 rounded-xl bg-emerald-950/70 hover:bg-emerald-800/80 text-emerald-200 hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all border border-emerald-400/40 cursor-pointer"
@@ -892,7 +881,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                   </a>
 
                   <a
-                    href={buildWindyUrl(selectedSpot.latitude, selectedSpot.longitude)}
+                    href={buildWindyUrl(activeSpot.latitude, activeSpot.longitude)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3.5 py-2.5 rounded-xl bg-sky-950/70 hover:bg-sky-800/80 text-sky-200 hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all border border-sky-400/40 cursor-pointer"
@@ -902,7 +891,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                   </a>
 
                   <a
-                    href={buildGoogleMapsDirectionsUrl(selectedSpot.latitude, selectedSpot.longitude, userCoords)}
+                    href={buildGoogleMapsDirectionsUrl(activeSpot.latitude, activeSpot.longitude, userCoords)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-[#082F49]/80 hover:bg-[#0284C7] text-[#BAE6FD] hover:text-white font-bold text-xs uppercase flex items-center justify-center gap-1.5 transition-all border border-[#38BDF8]/60 hover:border-[#7DD3FC] shadow-md shadow-sky-950/30 cursor-pointer"
@@ -912,7 +901,7 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
                   </a>
 
                   <a
-                    href={selectedSpot.officialUrl}
+                    href={activeSpot.officialUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#38BDF8] to-[#0284C7] hover:from-[#7DD3FC] hover:to-[#38BDF8] text-[#082F49] hover:text-black font-black text-xs uppercase flex items-center justify-center gap-1.5 transition-all shadow-md shadow-sky-950/40 border border-[#7DD3FC] cursor-pointer"
@@ -925,7 +914,8 @@ export const AurorasView: React.FC<AurorasViewProps> = ({ onGoBack, onGoHome }) 
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

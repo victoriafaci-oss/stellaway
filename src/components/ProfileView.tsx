@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useOfflineStorage } from '../lib/offlineStorage';
 import { SubscriptionCancellationModal } from './SubscriptionCancellationModal';
+import { localizeObservationLog } from '../lib/dataI18n';
 
 interface ProfileViewProps {
   nightVision: boolean;
@@ -12,7 +13,7 @@ interface ProfileViewProps {
 
 export const ProfileView: React.FC<ProfileViewProps> = ({ nightVision, setNightVision }) => {
   const { user, signIn, logout, userLogs, addLogToFirestore } = useAuth();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { stats, clearAllOfflineData } = useOfflineStorage();
   const [confirmClearOffline, setConfirmClearOffline] = useState(false);
 
@@ -270,32 +271,35 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ nightVision, setNightV
 
       {/* Log list in Celestial Sky Blue Glass */}
       <div className="space-y-4">
-        {displayLogs.map((log) => (
-          <div key={log.id} className="card-pastel-gold rounded-3xl p-6 border border-[#7DD3FC]/50 shadow-xl hover:shadow-2xl transition-all backdrop-blur-md">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#38BDF8]/40 pb-3 mb-3">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-['JetBrains_Mono'] text-[#7DD3FC] font-extrabold">📅 {log.date}</span>
-                <span className="text-[#38BDF8]">•</span>
-                <span className="text-xs text-[#BAE6FD] font-extrabold">📍 {log.location}</span>
+        {displayLogs.map((log) => {
+          const localizedLog = localizeObservationLog(log, language);
+          return (
+            <div key={log.id} className="card-pastel-gold rounded-3xl p-6 border border-[#7DD3FC]/50 shadow-xl hover:shadow-2xl transition-all backdrop-blur-md">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#38BDF8]/40 pb-3 mb-3">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-['JetBrains_Mono'] text-[#7DD3FC] font-extrabold">📅 {localizedLog.date}</span>
+                  <span className="text-[#38BDF8]">•</span>
+                  <span className="text-xs text-[#BAE6FD] font-extrabold">📍 {localizedLog.location}</span>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <span className="text-xs bg-[#082F49]/90 text-[#7DD3FC] border border-[#38BDF8]/40 font-['JetBrains_Mono'] font-extrabold px-2.5 py-0.5 rounded-full">
+                    Bortle {localizedLog.bortle}
+                  </span>
+                  <span className="text-xs text-[#FEE685] font-bold">{'★'.repeat(localizedLog.rating)}</span>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-xs bg-[#082F49]/90 text-[#7DD3FC] border border-[#38BDF8]/40 font-['JetBrains_Mono'] font-extrabold px-2.5 py-0.5 rounded-full">
-                  Bortle {log.bortle}
-                </span>
-                <span className="text-xs text-[#FEE685] font-bold">{'★'.repeat(log.rating)}</span>
-              </div>
+              <h3 className="text-lg font-extrabold text-white mb-2 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">{localizedLog.targetObject}</h3>
+              <p className="text-xs text-[#7DD3FC] font-bold font-['JetBrains_Mono'] mb-3">
+                ⚙️ {localizedLog.telescopeEquipment}
+              </p>
+              <p className="text-sm text-[#E0F2FE] font-medium leading-relaxed bg-[#082F49]/80 p-3.5 rounded-2xl border border-[#38BDF8]/40">
+                "{localizedLog.notes}"
+              </p>
             </div>
-
-            <h3 className="text-lg font-extrabold text-white mb-2 drop-shadow-[0_2px_4px_rgba(0,0,0,0.6)]">{log.targetObject}</h3>
-            <p className="text-xs text-[#7DD3FC] font-bold font-['JetBrains_Mono'] mb-3">
-              ⚙️ {log.telescopeEquipment}
-            </p>
-            <p className="text-sm text-[#E0F2FE] font-medium leading-relaxed bg-[#082F49]/80 p-3.5 rounded-2xl border border-[#38BDF8]/40">
-              "{log.notes}"
-            </p>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Add Log Modal in Celestial Sky Blue Glass */}

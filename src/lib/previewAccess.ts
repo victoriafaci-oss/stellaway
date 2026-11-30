@@ -158,21 +158,93 @@ function hydrateAccessFromCookie(): void {
   }
 }
 
-export function isPreviewOrLocalAccess(): boolean {
+const STUDIO_VERSION_KEY = 'stellaway_studio_version';
+let v2RuntimeActive = false;
+
+if (typeof window !== 'undefined') {
+  try {
+    sessionStorage.removeItem(STUDIO_VERSION_KEY);
+    if (window.location.pathname.toLowerCase().startsWith('/v2')) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.pathname = '/';
+      window.history.replaceState({}, document.title, cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+    }
+  } catch {
+    // Ignore storage/history errors
+  }
+}
+
+/**
+ * Returns true only inside AI Studio (dev / shared preview) or localhost.
+ * Never returns true on public production domains.
+ */
+export function isAiStudioEnvironment(): boolean {
   if (typeof window === 'undefined') return false;
 
   const host = window.location.hostname;
   const isLocal = host === 'localhost' || host === '127.0.0.1';
-  const isAiStudioDevPreview =
-    (host.startsWith('ais-dev-') && host.endsWith('.run.app')) ||
+  const isAiStudioPreview =
+    ((host.startsWith('ais-dev-') || host.startsWith('ais-pre-')) && host.endsWith('.run.app')) ||
     host.endsWith('.aistudio.google.com');
 
-  return isLocal || isAiStudioDevPreview;
+  return isLocal || isAiStudioPreview;
+}
+
+/**
+ * V2 Open Mode (no registration / no payment gateway) for inspecting
+ * Landing, Intermediate Post-Registration page, and all inner app sections.
+ * Strictly available only inside AI Studio / localhost and never overrides V1 by default.
+ */
+export function isV2OpenMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (!isAiStudioEnvironment()) return false;
+
+  const urlParams = new URLSearchParams(window.location.search);
+  const vParam = urlParams.get('v') || urlParams.get('version') || urlParams.get('mode');
+  if (vParam === '2' || vParam === 'v2' || urlParams.get('v2') === '1') {
+    return true;
+  }
+  if (vParam === '1' || vParam === 'v1') {
+    return false;
+  }
+
+  return v2RuntimeActive;
+}
+
+export function getV2InitialRouteTab(): 'landing' | 'welcome' | 'dashboard' {
+  return 'dashboard';
+}
+
+export function setStudioVersionMode(mode: 'v1' | 'v2'): void {
+  if (typeof window === 'undefined' || !isAiStudioEnvironment()) return;
+  v2RuntimeActive = mode === 'v2';
+
+  try {
+    sessionStorage.removeItem(STUDIO_VERSION_KEY);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('v');
+    url.searchParams.delete('v2');
+    url.searchParams.delete('version');
+    url.searchParams.delete('mode');
+    if (url.pathname.toLowerCase().startsWith('/v2')) {
+      url.pathname = '/';
+    }
+    window.history.replaceState({}, document.title, url.pathname + url.search + url.hash);
+  } catch {
+    // Ignore
+  }
+
+  window.dispatchEvent(new CustomEvent('stellaway-studio-version-changed', { detail: { mode } }));
+  window.dispatchEvent(new CustomEvent('stellaway-access-updated'));
+}
+
+export function isPreviewOrLocalAccess(): boolean {
+  return isV2OpenMode();
 }
 
 /**
  * Returns true ONLY when the user has a real persisted registration,
- * active 48h trial, or paid subscription (ignoring localhost/AI Studio dev preview bypass).
+ * active 48h trial, or paid subscription (ignoring V2 studio bypass).
  */
 export function hasRegisteredAccess(): boolean {
   if (typeof window === 'undefined') return false;
@@ -192,7 +264,7 @@ export function hasRegisteredAccess(): boolean {
 
 export function hasAppAccess(): boolean {
   if (typeof window === 'undefined') return false;
-  return hasRegisteredAccess() || isPreviewOrLocalAccess();
+  return hasRegisteredAccess() || isV2OpenMode();
 }
 
 export function persistAppAccess(params: {

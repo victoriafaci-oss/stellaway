@@ -116,6 +116,8 @@ export function getRegionImage(item: {
       combined.includes('alqueva') ||
       combined.includes('xisto') ||
       combined.includes('tua') ||
+      combined.includes('vimioso') ||
+      combined.includes('ruivas') ||
       combined.includes('geres')
     ) {
       effectiveCountry = 'portugal';
@@ -240,7 +242,11 @@ export function getRegionImage(item: {
       combined.includes('zaragoza') ||
       combined.includes('saragossa') ||
       combined.includes('saragosse') ||
+      combined.includes('gallocanta') ||
       combined.includes('teruel') ||
+      combined.includes('huesca') ||
+      combined.includes('ordesa') ||
+      combined.includes('sobrarbe') ||
       combined.includes('canarias') ||
       combined.includes('canary') ||
       combined.includes('teide') ||
@@ -253,6 +259,14 @@ export function getRegionImage(item: {
       combined.includes('montsec') ||
       combined.includes('culla') ||
       combined.includes('cuenca') ||
+      combined.includes('ciudad real') ||
+      combined.includes('cabaneros') ||
+      combined.includes('ruidera') ||
+      combined.includes('alcudia') ||
+      combined.includes('madrid') ||
+      combined.includes('guadalajara') ||
+      combined.includes('alto tajo') ||
+      combined.includes('guadarrama') ||
       combined.includes('gudar') ||
       combined.includes('monfrague') ||
       combined.includes('gredos')
@@ -379,6 +393,22 @@ export function getRegionImage(item: {
         }
       }
 
+      // Special regional mappings for Portugal
+      if (effectiveCountry === 'portugal') {
+        if (combined.includes('vimioso') || combined.includes('braganca')) {
+          const vimioso = countryEntries.find((c) => c.imagen_referencia.includes('vimioso'));
+          if (vimioso) return vimioso;
+        }
+        if (combined.includes('tua') || combined.includes('ruivas')) {
+          const tua = countryEntries.find((c) => c.imagen_referencia.includes('valedotua'));
+          if (tua) return tua;
+        }
+        if (combined.includes('alqueva') || (item.category && norm(item.category).includes('darksky'))) {
+          const alqueva = countryEntries.find((c) => c.imagen_referencia.includes('alqueva'));
+          if (alqueva) return alqueva;
+        }
+      }
+
       // Meaningful query tokens (minimum 3 chars to prevent false substring matches)
       const queryTokens = [itemRegion, itemState, itemName].filter((t) => Boolean(t && t.length >= 3));
 
@@ -392,18 +422,30 @@ export function getRegionImage(item: {
         if (found) return found;
       }
 
-      // If country is España, check autonomous community mapping
+      // If country is España, check autonomous community & province mapping
       if (effectiveCountry === 'espana') {
         const spanishCommunities = [
+          { token: 'zaragoza', key: 'zaragoza' },
+          { token: 'gallocanta', key: 'zaragoza' },
+          { token: 'huesca', key: 'huesca' },
+          { token: 'ordesa', key: 'huesca' },
+          { token: 'sobrarbe', key: 'huesca' },
+          { token: 'teruel', key: 'teruel' },
+          { token: 'javalambre', key: 'teruel' },
+          { token: 'aragon', key: 'teruel' },
           { token: 'andalucia', key: 'andalucia' },
-          { token: 'aragon', key: 'aragon' },
-          { token: 'zaragoza', key: 'aragon' },
-          { token: 'teruel', key: 'aragon' },
-          { token: 'huesca', key: 'aragon' },
           { token: 'canarias', key: 'canarias' },
           { token: 'teide', key: 'canarias' },
           { token: 'palma', key: 'canarias' },
           { token: 'tenerife', key: 'canarias' },
+          { token: 'ciudad real', key: 'ciudad real' },
+          { token: 'cabaneros', key: 'ciudad real' },
+          { token: 'ruidera', key: 'ciudad real' },
+          { token: 'alcudia', key: 'ciudad real' },
+          { token: 'madrid', key: 'madrid' },
+          { token: 'guadalajara', key: 'madrid' },
+          { token: 'alto tajo', key: 'madrid' },
+          { token: 'guadarrama', key: 'madrid' },
           { token: 'mancha', key: 'castilla-la mancha' },
           { token: 'cuenca', key: 'castilla-la mancha' },
           { token: 'leon', key: 'castilla y leon' },
@@ -413,6 +455,8 @@ export function getRegionImage(item: {
           { token: 'valenc', key: 'valencia' },
           { token: 'culla', key: 'valencia' },
           { token: 'extremadura', key: 'extremadura' },
+          { token: 'caceres', key: 'extremadura' },
+          { token: 'badajoz', key: 'extremadura' },
           { token: 'monfrague', key: 'extremadura' },
           { token: 'galicia', key: 'galicia' },
           { token: 'cies', key: 'galicia' },

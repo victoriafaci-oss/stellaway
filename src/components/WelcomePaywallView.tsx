@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { StellaLogo } from './StellaLogo';
 import { SubscriptionCancellationModal } from './SubscriptionCancellationModal';
 import { withStripeLocale, getLocalizedPlanName } from '../lib/i18nHelpers';
-import { hasAppAccess, persistAppAccess } from '../lib/previewAccess';
+import { hasAppAccess, isV2OpenMode, persistAppAccess } from '../lib/previewAccess';
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 
 interface WelcomePaywallViewProps {
@@ -84,7 +84,10 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const [cardZip, setCardZip] = useState('');
 
   // Check saved subscription, trial, or preview status
+  const v2Mode = isV2OpenMode();
+  const [v2PreviewState, setV2PreviewState] = useState<'post_register' | 'paywall'>('post_register');
   const hasAccess = hasAppAccess() || Boolean(paymentSuccessData);
+  const showUnlockedVisual = v2Mode ? v2PreviewState === 'post_register' : hasAccess;
 
   // Check saved trial on mount & query payment config from backend
   useEffect(() => {
@@ -466,9 +469,113 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   return (
     <div
       id="welcome-top"
-      className="w-full max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-14 space-y-8 animate-fadeIn text-slate-100"
+      className="w-full max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-20 space-y-8 animate-fadeIn text-slate-100"
       style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
     >
+      {/* V2 STUDIO ONLY: Switcher to inspect both Post-Registration Confirmation & Pre-Registration Plans */}
+      {v2Mode && (
+        <div className="rounded-2xl p-4 bg-emerald-950/50 border border-emerald-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-300">
+              <span className="material-symbols-outlined text-base">visibility</span>
+              <span>V2 Abierta · Vista Página Intermedia (Post-Registro / Planes)</span>
+            </div>
+            <p className="text-[11px] text-slate-200">
+              Alterna para revisar cómo ven esta página tras registrarse o antes de elegir plan, sin pasar por la pasarela.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setV2PreviewState('post_register')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors border ${
+                v2PreviewState === 'post_register'
+                  ? 'bg-emerald-400 text-slate-950 border-emerald-300'
+                  : 'bg-white/10 hover:bg-white/15 text-white border-white/20'
+              }`}
+            >
+              Post-Registro (Activa)
+            </button>
+            <button
+              type="button"
+              onClick={() => setV2PreviewState('paywall')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors border ${
+                v2PreviewState === 'paywall'
+                  ? 'bg-amber-300 text-slate-950 border-amber-200'
+                  : 'bg-white/10 hover:bg-white/15 text-white border-white/20'
+              }`}
+            >
+              Planes & Pasarela
+            </button>
+            <button
+              type="button"
+              onClick={onEnterApp}
+              className="px-3 py-1.5 rounded-lg text-xs font-extrabold bg-sky-400 hover:bg-sky-300 text-slate-950 cursor-pointer transition-colors flex items-center gap-1"
+            >
+              <span>Entrar al Interior</span>
+              <span className="material-symbols-outlined text-sm">arrow_forward</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* V2 POST-REGISTRATION CONFIRMATION PREVIEW CARD (Exact screen users see right after registering/paying) */}
+      {v2Mode && v2PreviewState === 'post_register' && (
+        <div className="p-6 sm:p-8 rounded-2xl bg-emerald-950/45 border border-emerald-400/50 space-y-5 text-center shadow-2xl">
+          <div className="w-12 h-12 rounded-full bg-emerald-400 text-slate-950 mx-auto flex items-center justify-center">
+            <span className="material-symbols-outlined text-2xl font-bold">check</span>
+          </div>
+          <div>
+            <span className="inline-block text-[11px] font-bold text-emerald-300 uppercase tracking-wider mb-1">
+              Vista Post-Registro / Post-Pago
+            </span>
+            <h2 className="text-xl sm:text-2xl font-bold text-white">
+              {t('welcomeSuccessTitle', '¡Suscripción Activada con Éxito!')}
+            </h2>
+            <p className="text-xs sm:text-sm text-emerald-200 mt-1">
+              {t('welcomeProcessedBy', 'Procesado por')} <strong>Stripe Payments / StellaWay</strong> ·{' '}
+              {t('welcomeStatusActiveValue', 'Activo · Acceso Total')}
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (onTriggerInstall) {
+                  onTriggerInstall();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-install-modal'));
+                }
+              }}
+              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-base">install_mobile</span>
+              <span>{t('welcomeInstallIconPhoneBtn', 'Poner Icono en Pantalla de mi Teléfono')}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onEnterApp}
+              className="w-full sm:w-auto px-7 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+            >
+              <span>{t('welcomeEnterDashboard', 'Entrar al Dashboard de Astroturismo')}</span>
+              <span className="material-symbols-outlined text-base">arrow_forward</span>
+            </button>
+          </div>
+
+          <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-100 text-xs font-semibold leading-relaxed max-w-md mx-auto flex items-start gap-2 text-left">
+            <span className="material-symbols-outlined text-amber-300 text-base shrink-0 mt-0.5">phone_iphone</span>
+            <span>
+              {t(
+                'installIosBannerNotice',
+                '¿Tienes iPhone? En Apple se añade desde Safari: toca Compartir (□↑) → «Añadir a la pantalla de inicio» → «Añadir».'
+              )}
+            </span>
+          </div>
+        </div>
+      )}
+
       {/* 1. HERO BRANDING & WELCOME BANNER */}
       <div className="relative rounded-2xl overflow-hidden p-6 sm:p-10 border border-white/15 bg-[#0B0F1A] shadow-2xl">
         {/* High-contrast Milky Way backdrop with measured dark scrim */}
@@ -523,70 +630,77 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                 <span className="text-xs font-semibold text-slate-300">
                   {t('welcomeModulesTitle', 'Módulos y Funciones Incluidas')}
                 </span>
-                <span className="text-[11px] text-amber-300 font-semibold flex items-center gap-1">
-                  <span className="material-symbols-outlined text-sm">lock</span>
-                  <span>{t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}</span>
-                </span>
+                {showUnlockedVisual ? (
+                  <span className="text-[11px] text-emerald-300 font-semibold flex items-center gap-1">
+                    <span className="material-symbols-outlined text-sm">verified</span>
+                    <span>{t('welcomeStatusActive', '✓ Acceso Activo Desbloqueado')}</span>
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-amber-300 font-semibold flex items-center gap-1">
+                    <span className="material-symbols-outlined text-sm">lock</span>
+                    <span>{t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}</span>
+                  </span>
+                )}
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => handleNavigate('events')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    hasAccess
+                    showUnlockedVisual
                       ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
                       : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
                   }`}
-                  title={hasAccess ? t('events', 'Eventos Estelares') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
+                  title={showUnlockedVisual ? t('events', 'Eventos Estelares') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
                 >
                   <span className="material-symbols-outlined text-sm text-amber-300">flare</span>
                   <span>{t('events', 'Eventos Estelares')}</span>
-                  {!hasAccess && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
+                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleNavigate('shop')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    hasAccess
+                    showUnlockedVisual
                       ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
                       : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
                   }`}
-                  title={hasAccess ? t('shopMenuTitle', 'Tienda Astronómica') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
+                  title={showUnlockedVisual ? t('shopMenuTitle', 'Tienda Astronómica') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
                 >
                   <span className="material-symbols-outlined text-sm text-amber-300">storefront</span>
                   <span>{t('shopMenuTitle', 'Tienda Astronómica')}</span>
-                  {!hasAccess && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
+                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleNavigate('weather')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    hasAccess
+                    showUnlockedVisual
                       ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
                       : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
                   }`}
-                  title={hasAccess ? t('weather', 'Previsión del tiempo') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
+                  title={showUnlockedVisual ? t('weather', 'Previsión del tiempo') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
                 >
                   <span className="material-symbols-outlined text-sm text-sky-300">cloud_sync</span>
                   <span>{t('weather', 'Previsión del tiempo')}</span>
-                  {!hasAccess && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
+                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleNavigate('dashboard')}
                   className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    hasAccess
+                    showUnlockedVisual
                       ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
                       : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
                   }`}
-                  title={hasAccess ? t('dashboard', 'Dashboard Eclipse 2027') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
+                  title={showUnlockedVisual ? t('dashboard', 'Dashboard Eclipse 2027') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
                 >
                   <span className="material-symbols-outlined text-sm text-amber-300">eclipse</span>
                   <span>{t('dashboard', 'Dashboard Eclipse 2027')}</span>
-                  {!hasAccess && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
+                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
                 </button>
               </div>
             </div>
@@ -594,7 +708,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
           {/* Quick Action */}
           <div className="shrink-0 flex flex-col items-stretch sm:items-end gap-3 w-full lg:w-auto">
-            {hasAccess ? (
+            {showUnlockedVisual ? (
               <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
                 <button
                   type="button"
@@ -662,7 +776,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
               </div>
             )}
             <span className="text-xs text-slate-300 font-medium">
-              {hasAccess
+              {showUnlockedVisual
                 ? t('welcomeStatusActive', '✓ Acceso Activo Desbloqueado')
                 : t('welcomeStatusLocked', 'Requiere activar 48h Gratis o Suscripción')}
             </span>
@@ -677,7 +791,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       </div>
 
       {/* ALREADY REGISTERED / DIRECT ACCESS RECOVERY (for fresh installs or iOS/Android PWA switches) */}
-      {!hasAccess && (
+      {!showUnlockedVisual && (
         <div className="rounded-2xl p-5 sm:p-6 bg-[#0B1222] border border-sky-400/35 shadow-xl space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="space-y-1">

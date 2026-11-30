@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { SupportedLanguage } from '../lib/i18nHelpers';
+import { SupportedLanguage, normalizeLanguage } from '../lib/i18nHelpers';
 import { SHOP_PRODUCTS, ShopCategory, ShopLevel, ShopProduct } from '../data/shopData';
+import { localizeShopProduct } from '../lib/dataI18n';
 
 const COPY: Record<
   SupportedLanguage,
@@ -237,16 +238,21 @@ const CATEGORY_ORDER: ShopCategory[] = [
 
 export const ShopView: React.FC = () => {
   const { language } = useLanguage();
-  const copy = COPY[language] || COPY.es;
+  const copy = COPY[normalizeLanguage(language)] || COPY.es;
 
   const [selectedLevel, setSelectedLevel] = useState<'all' | ShopLevel>('all');
   const [selectedCategory, setSelectedCategory] = useState<'all' | ShopCategory>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
+  const localizedProducts = useMemo(
+    () => SHOP_PRODUCTS.map((item) => localizeShopProduct(item, language)),
+    [language]
+  );
+
   const filteredProducts = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
-    return SHOP_PRODUCTS.filter((item) => {
+    return localizedProducts.filter((item) => {
       if (selectedLevel !== 'all' && item.level !== selectedLevel) return false;
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
       if (!q) return true;
@@ -257,7 +263,7 @@ export const ShopView: React.FC = () => {
         item.recommendedFor.toLowerCase().includes(q)
       );
     });
-  }, [selectedLevel, selectedCategory, searchTerm]);
+  }, [localizedProducts, selectedLevel, selectedCategory, searchTerm]);
 
   const handleReset = () => {
     setSelectedLevel('all');
