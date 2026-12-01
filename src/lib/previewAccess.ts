@@ -44,7 +44,7 @@ interface AccessCookiePayload {
 
 function isLegacyUnverifiedAccess(transactionId?: string | null, _provider?: string | null): boolean {
   const tx = (transactionId || '').trim();
-  if (tx === 'stripe_checkout_success' || tx.startsWith('st_txn_') || tx.startsWith('PAYPAL-ORD-')) {
+  if (tx.startsWith('st_txn_') || tx.startsWith('PAYPAL-ORD-')) {
     return true;
   }
   return false;
@@ -559,4 +559,50 @@ export function clearPersistedAppAccess(): void {
   deleteAccessCookie();
   void clearAccessBackupInIndexedDb();
   window.dispatchEvent(new CustomEvent('stellaway-access-updated'));
+}
+
+const PENDING_STRIPE_FLOW_KEY = 'stellaway_pending_stripe_flow';
+
+export interface PendingStripeFlow {
+  planId: string;
+  source: 'promo' | 'checkout';
+  startedAt: number;
+}
+
+export function markPendingStripeCheckout(planId: string, source: 'promo' | 'checkout' = 'checkout'): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const payload: PendingStripeFlow = {
+      planId: planId || 'anual',
+      source,
+      startedAt: Date.now(),
+    };
+    safeSetStorage(PENDING_STRIPE_FLOW_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function peekPendingStripeCheckout(): PendingStripeFlow | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = safeGetStorage(PENDING_STRIPE_FLOW_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PendingStripeFlow;
+    if (!parsed || typeof parsed.startedAt !== 'number') return null;
+    // Valid for 60 minutes from checkout start
+    if (Date.now() - parsed.startedAt > 60 * 60 * 1000) {
+      safeRemoveStorage(PENDING_STRIPE_FLOW_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function consumePendingStripeCheckout(): PendingStripeFlow | null {
+  const flow = peekPendingStripeCheckout();
+  safeRemoveStorage(PENDING_STRIPE_FLOW_KEY);
+  return flow;
 }

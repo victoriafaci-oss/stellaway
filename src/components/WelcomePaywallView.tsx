@@ -5,7 +5,13 @@ import { useAuth } from '../context/AuthContext';
 import { StellaLogo } from './StellaLogo';
 import { SubscriptionCancellationModal } from './SubscriptionCancellationModal';
 import { withStripeLocale, getLocalizedPlanName } from '../lib/i18nHelpers';
-import { hasAppAccess, isV2OpenMode, persistAppAccess } from '../lib/previewAccess';
+import {
+  hasAppAccess,
+  isAiStudioEnvironment,
+  isV2OpenMode,
+  markPendingStripeCheckout,
+  persistAppAccess,
+} from '../lib/previewAccess';
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 
 interface WelcomePaywallViewProps {
@@ -250,15 +256,51 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
     }
     const deviceUsed = safeStorageGet('stellaway_device_trial_used');
 
-    if (usedEmails.includes(cleanEmail) || deviceUsed === 'true') {
-      setTrialError(t('welcomeErrPhoneUsed', 'Este email o dispositivo ya utilizó la prueba gratuita de 48h. Selecciona el Plan Mensual o Anual.'));
-      return;
-    }
-
     setIsVerifyingEmail(true);
     try {
       safeStorageSet('stellaway_user_email', cleanEmail);
       safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
+
+      // Before enforcing local device trial limit, verify if this email already holds active access
+      try {
+        const accessRes = await fetch('/api/verify-existing-access', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, language }),
+        });
+        if (accessRes.ok) {
+          const accessData = await accessRes.json();
+          if (accessData?.hasAccess) {
+            const resolvedPlanId = accessData.planId || 'anual';
+            persistAppAccess({
+              planId: resolvedPlanId,
+              email: accessData.customerEmail || cleanEmail,
+              name: `${cleanFirst} ${cleanLast}`.trim(),
+              trialExpiresAt: accessData.trialExpiresAt,
+              provider: accessData.provider || 'Stripe Payments',
+              transactionId: accessData.subscriptionId,
+            });
+            if (user) {
+              saveUserProfileData({
+                subscriptionPlan: resolvedPlanId,
+                accessActive: true,
+                trialEmail: accessData.customerEmail || cleanEmail,
+                ...(accessData.trialExpiresAt ? { trialExpiresAt: accessData.trialExpiresAt } : {}),
+                paymentProvider: accessData.provider || 'Stripe Payments',
+              }).catch(() => {});
+            }
+            onEnterApp();
+            return;
+          }
+        }
+      } catch {
+        // Proceed with standard 48h registration flow
+      }
+
+      if (usedEmails.includes(cleanEmail) || deviceUsed === 'true') {
+        setTrialError(t('welcomeErrPhoneUsed', 'Este email o dispositivo ya utilizó la prueba gratuita de 48h. Selecciona el Plan Mensual o Anual.'));
+        return;
+      }
 
       const res = await fetch('/api/verify-trial-email', {
         method: 'POST',
@@ -268,6 +310,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       const data = await res.json();
 
       if (res.ok && data?.emailOtpUnavailable) {
+        markPendingStripeCheckout('free2days', 'checkout');
         // Redirect to Stripe 0,00 EUR Checkout Session / Payment Link when email OTP provider is not configured
         const checkoutRes = await fetch('/api/create-stripe-checkout', {
           method: 'POST',
@@ -414,6 +457,8 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
         safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
       }
 
+      markPendingStripeCheckout(selectedPlan, 'checkout');
+
       const res = await fetch('/api/create-stripe-checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -435,6 +480,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       window.location.href = getDirectStripeUrl(selectedPlan);
     } catch (err) {
       console.error('Error in Stripe payment flow:', err);
+      markPendingStripeCheckout(selectedPlan, 'checkout');
       window.location.href = getDirectStripeUrl(selectedPlan);
     } finally {
       setIsProcessingPayment(false);
@@ -1537,8 +1583,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                 </span>
                 <a
                   href={getDirectStripeUrl('free2days')}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                  target={isAiStudioEnvironment() ? '_blank' : undefined}
+                  rel={isAiStudioEnvironment() ? 'noopener noreferrer' : undefined}
+                  onClick={() => markPendingStripeCheckout('free2days', 'checkout')}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#635BFF] hover:bg-[#5349DF] text-white text-xs font-bold transition-colors"
                 >
                   <span className="material-symbols-outlined text-base">verified</span>
@@ -1760,8 +1807,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                         </span>
                         <a
                           href={getDirectStripeUrl(selectedPlan)}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          target={isAiStudioEnvironment() ? '_blank' : undefined}
+                          rel={isAiStudioEnvironment() ? 'noopener noreferrer' : undefined}
+                          onClick={() => markPendingStripeCheckout(selectedPlan, 'checkout')}
                           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#635BFF] hover:bg-[#5349DF] text-white text-xs font-bold transition-colors"
                         >
                           <span>{t('welcomeOpenOfficialStripe', 'Abrir Enlace Oficial de Stripe')} ({selectedPlan === 'mensual' ? '3,99 €' : '19,99 €'})</span>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { StellaLogo } from './StellaLogo';
 import { useLanguage } from '../context/LanguageContext';
 import { withStripeLocale } from '../lib/i18nHelpers';
+import { isAiStudioEnvironment, markPendingStripeCheckout } from '../lib/previewAccess';
 
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 import zoneStarlightImg from '../assets/images/v2_zone_starlight_1795505141315.jpg';
@@ -1401,8 +1402,9 @@ export const LandingPageV2: React.FC<LandingPageV2Props> = ({
           <div className="pt-3 flex justify-center">
             <a
               href={withStripeLocale('https://buy.stripe.com/aFadRb3Flfzt9J91Kh1ZS07', language)}
-              target="_blank"
-              rel="noopener noreferrer"
+              target={isAiStudioEnvironment() ? '_blank' : undefined}
+              rel={isAiStudioEnvironment() ? 'noopener noreferrer' : undefined}
+              onClick={() => markPendingStripeCheckout('anual', 'promo')}
               className="text-[10px] tracking-wide text-slate-500/25 hover:text-slate-400/50 transition-colors"
             >
               {t('promoLink', 'promoción')}

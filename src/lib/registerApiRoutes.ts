@@ -1,16 +1,16 @@
 import type { Express, Request } from "express";
 import crypto from "crypto";
+import type { SupportedLanguage } from "./i18nHelpers.ts";
 import {
-  SupportedLanguage,
   normalizeLanguage,
   getStripeLocale,
   withStripeLocale,
   getLocalizedPlanName,
-} from "./i18nHelpers";
+} from "./i18nHelpers.ts";
 import {
   assembleReportFromRawApis,
   buildOpenMeteoForecastUrl,
-} from "./weatherService";
+} from "./weatherService.ts";
 
 const EPHEMERAL_HMAC_SECRET = crypto.randomBytes(32).toString("hex");
 
@@ -501,7 +501,7 @@ export function registerApiRoutes(app: Express) {
       const metaPlan = typeof session.metadata?.planId === "string" ? session.metadata.planId : "";
       const firstPriceId = session.line_items?.data?.[0]?.price?.id || "";
       let resolvedPlanId: string = "anual";
-      if (metaPlan === "free2days" || firstPriceId === "price_1U1PIWQ89S9ikvKueNnPq4yI" || session.amount_total === 0) {
+      if (metaPlan === "free2days" || firstPriceId === "price_1U1PIWQ89S9ikvKueNnPq4yI") {
         resolvedPlanId = "free2days";
       } else if (metaPlan === "mensual" || firstPriceId === "price_1U1nTbQ89S9ikvKuVViJ2ajL" || session.amount_total === 399) {
         resolvedPlanId = "mensual";
@@ -560,7 +560,7 @@ export function registerApiRoutes(app: Express) {
       }
 
       const resolvePlanFromPriceOrSession = (priceId: string, interval: string, amountTotal?: number | null, metaPlan?: string) => {
-        if (metaPlan === "free2days" || priceId === "price_1U1PIWQ89S9ikvKueNnPq4yI" || amountTotal === 0) {
+        if (metaPlan === "free2days" || priceId === "price_1U1PIWQ89S9ikvKueNnPq4yI") {
           return "free2days";
         }
         if (metaPlan === "mensual" || priceId === "price_1U1nTbQ89S9ikvKuVViJ2ajL" || interval === "month" || amountTotal === 399) {

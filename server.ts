@@ -1,7 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import path from "path";
-import { registerApiRoutes } from "./src/lib/registerApiRoutes";
+import { registerApiRoutes } from "./src/lib/registerApiRoutes.ts";
 
 async function startServer() {
   const app = express();

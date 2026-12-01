@@ -1,5 +1,5 @@
-import { WeatherType } from '../types';
-import { SupportedLanguage } from './i18nHelpers';
+import type { WeatherType } from '../types.ts';
+import type { SupportedLanguage } from './i18nHelpers.ts';
 
 export interface DailyNightForecast {
   dateISO: string;

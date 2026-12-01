@@ -1,8 +1,3 @@
-import express from "express";
-import { registerApiRoutes } from "../src/lib/registerApiRoutes";
-
-const app = express();
-app.use(express.json());
-registerApiRoutes(app);
+import app from "./index.ts";
 
 export default app;
