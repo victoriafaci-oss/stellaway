@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
+import { isAppInstalledOnDevice, isPwaShortcutLaunch } from '../lib/previewAccess';
 import eclipseImg from '../assets/images/eclipse_total_2026_1787656886887.jpg';
 
 interface DashboardViewProps {
@@ -12,6 +13,7 @@ interface DashboardViewProps {
   onExploreEclipse2027?: () => void;
   onExploreWeather?: () => void;
   onExploreShop?: () => void;
+  onTriggerInstall?: () => void;
   openModal?: (type: any) => void;
 }
 
@@ -25,11 +27,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onExploreEclipse2027,
   onExploreWeather,
   onExploreShop,
+  onTriggerInstall,
   openModal,
 }) => {
   const { t } = useLanguage();
+  const [showMobileInstallBar, setShowMobileInstallBar] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return !isPwaShortcutLaunch() && !isAppInstalledOnDevice();
+  });
   // Real dynamic countdown to August 2, 2027 10:10 UTC (The Great Eclipse of the Century)
   const [timeLeft, setTimeLeft] = useState({ days: 342, hours: 14, minutes: 22, seconds: 45 });
+
+  useEffect(() => {
+    const syncInstalled = () => {
+      if (isPwaShortcutLaunch() || isAppInstalledOnDevice()) {
+        setShowMobileInstallBar(false);
+      }
+    };
+    window.addEventListener('appinstalled', syncInstalled);
+    return () => window.removeEventListener('appinstalled', syncInstalled);
+  }, []);
 
   useEffect(() => {
     const eclipseDate = new Date('2027-08-02T10:10:00Z').getTime();
@@ -259,6 +276,41 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* In-App Direct 1-Tap Mobile Shortcut Card (hidden once running from PWA icon) */}
+      {showMobileInstallBar && (
+        <section className="max-w-6xl mx-auto w-full">
+          <div className="rounded-2xl border border-[#FEE685]/45 bg-[#1B1030]/90 backdrop-blur-md p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3.5 shadow-xl">
+            <div className="flex items-center gap-3 text-left">
+              <div className="w-10 h-10 rounded-xl bg-[#FEE685]/15 border border-[#FEE685]/50 text-[#FEE685] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-xl">install_mobile</span>
+              </div>
+              <div>
+                <h4 className="text-sm font-extrabold text-white">
+                  {t('installTitleMain', 'Instalar StellaWay en tu Móvil')}
+                </h4>
+                <p className="text-xs text-slate-300 leading-snug">
+                  {t('installDashCardDesc', 'Pon el icono dorado en la pantalla de tu móvil para entrar directo con 1 toque.')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (onTriggerInstall) {
+                  onTriggerInstall();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-install-modal'));
+                }
+              }}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FEE685] to-[#E5B54F] hover:brightness-110 text-[#120D1C] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shrink-0 shadow-md"
+            >
+              <span className="material-symbols-outlined text-base">add_to_home_screen</span>
+              <span>{t('installButtonNative', 'Instalar Icono en Pantalla')}</span>
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 };

@@ -858,6 +858,15 @@ export const TRANSLATIONS_EXTRA_IT: Record<string, string> = {
   welcomeRestoreGoogleEmbeddedBrowser: "Stai usando un browser integrato (WhatsApp/Instagram). Tocca «Apri in Safari / Chrome» per accedere con Google.",
   welcomeRestoreGoogleNetworkErr: 'Errore di rete durante la connessione a Google. Controlla la connessione e riprova.',
   welcomeRestoreStripeUnconfigured: 'La verifica automatica via email richiede STRIPE_SECRET_KEY nelle variabili del server (Vercel). Se avevi collegato l’account, prova «Accedi con Google».',
+  welcomeOpenChromeBtn: 'Apri direttamente in Chrome',
+  installDashCardDesc: 'Aggiungi l’icona con la stella dorata sullo schermo del telefono per entrare con 1 tocco.',
+  installAlreadyDrawerTitle: 'StellaWay è già installata sul tuo telefono!',
+  installAlreadyDrawerDesc: 'Se non vedi l’icona nella schermata principale, scorri verso l’alto dalla Home per aprire il cassetto delle app, cerca la stella dorata di StellaWay e trascinala sullo schermo.',
+  installAndroidInAppTitle: 'Stai usando il browser interno di Google o di un’altra app',
+  installAndroidInAppDesc: 'Per aggiungere l’icona senza menu o condivisioni manuali, tocca questo pulsante: Chrome si aprirà con la tua sessione attiva per installarla in 1 tocco.',
+  installOpenChromeBtn: 'Apri in Chrome e Installa Icona',
+  installOpeningChromeBtn: 'Apertura in Chrome...',
+  installManualHintAndroid: 'Se il browser non ha mostrato l’avviso automatico, tocca i 3 puntini ⋮ in alto a destra e seleziona «Installa app» o «Aggiungi a schermata Home».',
 };
 
 export const TRANSLATIONS_EXTRA_DE: Record<string, string> = {
@@ -1720,4 +1729,13 @@ export const TRANSLATIONS_EXTRA_DE: Record<string, string> = {
   welcomeRestoreGoogleEmbeddedBrowser: 'Du nutzt einen In-App-Browser (WhatsApp/Instagram). Tippe auf «In Safari / Chrome öffnen», um dich mit Google anzumelden.',
   welcomeRestoreGoogleNetworkErr: 'Netzwerkfehler bei der Verbindung zu Google. Prüfe deine Verbindung und versuche es erneut.',
   welcomeRestoreStripeUnconfigured: 'Die automatische E-Mail-Prüfung erfordert STRIPE_SECRET_KEY in den Server-Umgebungsvariablen (Vercel). Falls zuvor verknüpft, nutze «Mit Google anmelden».',
+  welcomeOpenChromeBtn: 'Direkt in Chrome öffnen',
+  installDashCardDesc: 'Lege das goldene Stern-Symbol für 1-Tipp-Direktstart auf deinen Startbildschirm.',
+  installAlreadyDrawerTitle: 'StellaWay ist bereits auf deinem Handy installiert!',
+  installAlreadyDrawerDesc: 'Falls das Symbol nicht auf dem Hauptbildschirm liegt, wische vom Startbildschirm nach oben in den App-Drawer, suche den goldenen StellaWay-Stern und ziehe ihn auf deinen Bildschirm.',
+  installAndroidInAppTitle: 'Du befindest dich im internen Browser von Google oder einer anderen App',
+  installAndroidInAppDesc: 'Um das Symbol ohne Drei-Punkte-Menü oder manuelles Teilen hinzuzufügen, tippe auf diesen Button: Chrome öffnet sich mit deiner aktiven Sitzung zur 1-Tipp-Installation.',
+  installOpenChromeBtn: 'In Chrome öffnen & Symbol installieren',
+  installOpeningChromeBtn: 'Öffne in Chrome...',
+  installManualHintAndroid: 'Falls kein automatisches Fenster erschien, tippe oben rechts auf ⋮ und wähle «App installieren» oder «Zum Startbildschirm zufügen».',
 };

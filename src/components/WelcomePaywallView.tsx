@@ -12,6 +12,7 @@ import {
   markPendingStripeCheckout,
   persistAppAccess,
 } from '../lib/previewAccess';
+import { isEmbeddedInAppBrowser } from '../lib/firebase';
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 
 interface WelcomePaywallViewProps {
@@ -309,21 +310,41 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       });
       const data = await res.json();
 
-      if (res.ok && data?.emailOtpUnavailable) {
-        markPendingStripeCheckout('free2days', 'checkout');
-        // Redirect to Stripe 0,00 EUR Checkout Session / Payment Link when email OTP provider is not configured
-        const checkoutRes = await fetch('/api/create-stripe-checkout', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            planId: 'free2days',
-            customerName: `${cleanFirst} ${cleanLast}`.trim(),
-            customerEmail: cleanEmail,
-            language,
-          }),
+      if (res.ok && data?.verified === true) {
+        const resolvedPlanId = data.planId || 'free2days';
+        const isTrial = resolvedPlanId === 'free2days' || resolvedPlanId === 'trial_48h';
+        const trialExpiresAt = isTrial
+          ? data.expiresAt
+            ? new Date(data.expiresAt).getTime()
+            : Date.now() + 48 * 3600 * 1000
+          : undefined;
+        persistAppAccess({
+          planId: resolvedPlanId,
+          email: data.email || cleanEmail,
+          name: `${cleanFirst} ${cleanLast}`.trim(),
+          trialExpiresAt,
+          provider: data.provider || 'StellaWay 48h Trial',
+          transactionId: data.trialId,
         });
-        const checkoutData = await checkoutRes.json();
-        window.location.href = checkoutData?.checkoutUrl || data.stripeTrialUrl || getDirectStripeUrl('free2days');
+
+        if (user) {
+          saveUserProfileData({
+            subscriptionPlan: resolvedPlanId,
+            accessActive: true,
+            trialEmail: data.email || cleanEmail,
+            ...(trialExpiresAt ? { trialExpiresAt } : {}),
+            paymentProvider: data.provider || 'StellaWay 48h Trial',
+          }).catch(() => {});
+        }
+
+        setActiveTrialEmail(data.email || cleanEmail);
+        setEmailStep('verified');
+        onEnterApp();
+        if (onTriggerInstall) {
+          onTriggerInstall();
+        } else {
+          window.dispatchEvent(new CustomEvent('open-install-modal'));
+        }
         return;
       }
 
@@ -333,7 +354,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       } else {
         setTrialError(
           data?.error ||
-            t('welcomeErrSendEmail', 'No se pudo enviar el código de verificación. Prueba de nuevo o activa las 48h gratis con Stripe.')
+            t('welcomeErrSendEmail', 'No se pudo completar el registro. Prueba de nuevo o activa las 48h gratis con Stripe.')
         );
       }
     } catch {
@@ -398,6 +419,12 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(cleanEmail);
         setEmailStep('verified');
+        onEnterApp();
+        if (onTriggerInstall) {
+          onTriggerInstall();
+        } else {
+          window.dispatchEvent(new CustomEvent('open-install-modal'));
+        }
       } else {
         setTrialError(
           data?.error ||
@@ -1056,7 +1083,25 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             <p className="text-xs text-emerald-300 font-medium">{restoreStatusMsg}</p>
           )}
           {restoreErrorMsg && (
-            <p className="text-xs text-amber-300 font-medium">{restoreErrorMsg}</p>
+            <div className="space-y-2">
+              <p className="text-xs text-amber-300 font-medium">{restoreErrorMsg}</p>
+              {typeof window !== 'undefined' &&
+                isEmbeddedInAppBrowser() &&
+                !/iPhone|iPad|iPod/i.test(window.navigator.userAgent || '') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const host = window.location.host;
+                      const scheme = window.location.protocol === 'https:' ? 'https' : 'http';
+                      window.location.href = `intent://${host}/#Intent;scheme=${scheme};package=com.android.chrome;end`;
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/50 text-sky-100 text-xs font-bold cursor-pointer transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-sm">open_in_browser</span>
+                    <span>{t('welcomeOpenChromeBtn', 'Abrir directo en Chrome')}</span>
+                  </button>
+                )}
+            </div>
           )}
         </div>
       )}
@@ -1511,7 +1556,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                         <span>
                           {emailTrialOtpEnabled
                             ? t('welcomeSendSmsBtn', 'Enviar Código de Activación por Email')
-                            : t('welcomeDirectStripeTrialBtn', 'Activar 48h Gratis con Stripe (0,00 €)')}
+                            : t('welcomeActivateTrialBtn', 'Activar 48 Horas Gratis')}
                         </span>
                       </>
                     )}

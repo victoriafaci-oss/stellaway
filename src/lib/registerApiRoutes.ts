@@ -15,7 +15,12 @@ import {
 const EPHEMERAL_HMAC_SECRET = crypto.randomBytes(32).toString("hex");
 
 function getTrialHmacSecret(): string {
-  return process.env.TRIAL_HMAC_SECRET || process.env.STRIPE_SECRET_KEY || EPHEMERAL_HMAC_SECRET;
+  return (
+    process.env.TRIAL_HMAC_SECRET ||
+    process.env.STRIPE_SECRET_KEY ||
+    process.env.VERCEL_DEPLOYMENT_ID ||
+    EPHEMERAL_HMAC_SECRET
+  );
 }
 
 function resolveTrustedAppUrl(req: Request): string {
@@ -1052,16 +1057,91 @@ export function registerApiRoutes(app: Express) {
       }
     }
 
-    // Step 1: Send OTP via Resend API if configured; otherwise instruct client to use Stripe 0,00 EUR checkout
+    // Check authorized owner/VIP emails immediately so they enter directly without any payment redirect
+    const envVipRaw = `${process.env.OWNER_ACCESS_EMAILS || ""},${process.env.VIP_ACCESS_EMAILS || ""}`;
+    const authorizedMemberEmails = new Set<string>([
+      "victoriafaci@gmail.com",
+      ...envVipRaw
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    ]);
+    if (authorizedMemberEmails.has(cleanEmail)) {
+      return res.json({
+        success: true,
+        verified: true,
+        existingAccess: true,
+        planId: "anual",
+        provider: "StellaWay Member Pass",
+        language: lang,
+        email: cleanEmail,
+        fullName: `${cleanFirst} ${cleanLast}`,
+      });
+    }
+
+    // Step 1: Send OTP via Resend API if configured; otherwise verify directly in-app with signed 48h trial token
     const resendKey = process.env.RESEND_API_KEY;
     const stripeTrialUrl = withStripeLocale("https://buy.stripe.com/dRmcN7a3J5YTdZpcoV1ZS06", lang);
 
     if (!resendKey) {
+      const cookieHeader = String(req.headers.cookie || "");
+      const alreadyClaimedCookie = cookieHeader
+        .split(";")
+        .some((c) => c.trim().startsWith("stellaway_trial_claimed=1"));
+
+      if (alreadyClaimedCookie) {
+        const usedErr: Record<SupportedLanguage, string> = {
+          es: "Este email o dispositivo ya utilizó la prueba gratuita de 48h. Selecciona el Plan Mensual o Anual.",
+          en: "This email or device already used the 48h free trial. Select Monthly or Annual Plan.",
+          fr: "Cet e-mail ou appareil a déjà utilisé l'essai gratuit 48h. Choisissez le Plan Mensuel ou Annuel.",
+          pt: "Este email ou dispositivo já utilizou o teste grátis de 48h. Selecione o Plano Mensal ou Anual.",
+          it: "Questa email o dispositivo ha già usato la prova gratuita di 48h. Scegli il Piano Mensile o Annuale.",
+          de: "Diese E-Mail oder dieses Gerät hat den 48h-Gratis-Test bereits genutzt. Wähle Monatlich oder Jährlich.",
+        };
+        return res.status(409).json({
+          success: false,
+          verified: false,
+          trialAlreadyUsed: true,
+          error: usedErr[lang],
+        });
+      }
+
+      const trialNonce = crypto.randomBytes(6).toString("hex");
+      const trialSig = crypto
+        .createHmac("sha256", secret)
+        .update(`${cleanEmail}:${trialNonce}`)
+        .digest("hex")
+        .slice(0, 12);
+      const trialTxId = `trial_${trialNonce}_${trialSig}`;
+      const expiresAtMs = Date.now() + 48 * 3600 * 1000;
+      const isHttps =
+        (req.get("x-forwarded-proto") || req.protocol || "").split(",")[0].trim() === "https";
+      res.setHeader(
+        "Set-Cookie",
+        `stellaway_trial_claimed=1; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax${isHttps ? "; Secure" : ""}`
+      );
+
+      const directMsg: Record<SupportedLanguage, string> = {
+        es: "Registro completado. Disfruta de 48 horas de acceso completo a StellaWay.",
+        en: "Registration complete! Enjoy 48 hours of full access to StellaWay.",
+        fr: "Inscription réussie ! Profitez de 48 heures d'accès complet à StellaWay.",
+        pt: "Registo concluído! Aproveite 48 horas de acesso completo ao StellaWay.",
+        it: "Registrazione completata! Goditi 48 ore di accesso completo a StellaWay.",
+        de: "Registrierung abgeschlossen! Genieße 48 Stunden Vollzugriff auf StellaWay.",
+      };
+
       return res.json({
         success: true,
-        emailOtpUnavailable: true,
+        verified: true,
+        directEmailRegistration: true,
         stripeTrialUrl,
         language: lang,
+        email: cleanEmail,
+        fullName: `${cleanFirst} ${cleanLast}`,
+        trialHours: 48,
+        trialId: trialTxId,
+        expiresAt: new Date(expiresAtMs).toISOString(),
+        message: directMsg[lang],
       });
     }
 
@@ -1324,6 +1404,156 @@ export function registerApiRoutes(app: Express) {
       return res.json({ success: true, locale: getStripeLocale(lang), url: fallbackPortalUrl });
     } catch {
       return res.json({ success: false, locale: getStripeLocale(lang), url: fallbackPortalUrl });
+    }
+  });
+
+  // Short-lived HMAC-signed session handoff when opening Chrome from an in-app browser
+  app.post("/api/session-handoff", (req, res) => {
+    try {
+      const secret = getTrialHmacSecret();
+      const rawPlan = String(req.body?.planId || "").trim();
+      const allowedPlans = new Set(["free2days", "trial_48h", "mensual", "anual"]);
+      const rawEmail = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      const email = /^[^\s@'"\\<>]+@[^\s@'"\\<>]+\.[^\s@'"\\<>]+$/.test(rawEmail) ? rawEmail : undefined;
+      const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 120) : undefined;
+      const provider = typeof req.body?.provider === "string" ? req.body.provider.trim().slice(0, 80) : undefined;
+      const transactionId =
+        typeof req.body?.transactionId === "string" ? req.body.transactionId.trim().slice(0, 120) : undefined;
+      const rawExp = req.body?.trialExpiresAt ? Number(req.body.trialExpiresAt) : undefined;
+      const trialExpiresAt =
+        rawExp && Number.isFinite(rawExp) && rawExp > Date.now() ? rawExp : undefined;
+
+      // Verify proof of existing access from server cookie, authorized member email, or signed trial/Stripe ID
+      let callerAuthorized = false;
+      let verifiedPlanId: string | undefined;
+      let verifiedTrialExp: number | undefined;
+      const cookieHeader = String(req.headers.cookie || "");
+      const accessCookieMatch = cookieHeader
+        .split(";")
+        .map((c) => c.trim())
+        .find((c) => c.startsWith("stellaway_access_v2="));
+      if (accessCookieMatch) {
+        try {
+          const parsedCookie = JSON.parse(
+            decodeURIComponent(accessCookieMatch.slice("stellaway_access_v2=".length))
+          ) as { verified?: boolean; subscribed?: boolean; trialExpiresAt?: number; planId?: string };
+          const trialOk = Boolean(parsedCookie?.trialExpiresAt && Number(parsedCookie.trialExpiresAt) > Date.now());
+          if (parsedCookie?.verified === true && (parsedCookie.subscribed === true || trialOk)) {
+            callerAuthorized = true;
+            if (parsedCookie.planId && allowedPlans.has(parsedCookie.planId)) {
+              verifiedPlanId = parsedCookie.planId;
+            } else if (trialOk && !parsedCookie.subscribed) {
+              verifiedPlanId = "free2days";
+            }
+            if (trialOk && parsedCookie.trialExpiresAt) {
+              verifiedTrialExp = Number(parsedCookie.trialExpiresAt);
+            }
+          }
+        } catch {
+          // Ignore malformed cookie
+        }
+      }
+
+      if (!callerAuthorized && email) {
+        const envVipRaw = `${process.env.OWNER_ACCESS_EMAILS || ""},${process.env.VIP_ACCESS_EMAILS || ""}`;
+        const authorizedMemberEmails = new Set<string>([
+          "victoriafaci@gmail.com",
+          ...envVipRaw
+            .split(",")
+            .map((e) => e.trim().toLowerCase())
+            .filter(Boolean),
+        ]);
+        if (authorizedMemberEmails.has(email)) {
+          callerAuthorized = true;
+          verifiedPlanId = "anual";
+        }
+      }
+
+      if (!callerAuthorized && transactionId && email) {
+        const trialParts = /^trial_([0-9a-f]{12})_([0-9a-f]{12})$/i.exec(transactionId);
+        if (trialParts) {
+          const expectedTrialSig = crypto
+            .createHmac("sha256", secret)
+            .update(`${email}:${trialParts[1].toLowerCase()}`)
+            .digest("hex")
+            .slice(0, 12);
+          if (expectedTrialSig === trialParts[2].toLowerCase()) {
+            callerAuthorized = true;
+            verifiedPlanId = "free2days";
+            const maxTrialEnd = Date.now() + 48 * 3600 * 1000;
+            verifiedTrialExp = trialExpiresAt ? Math.min(trialExpiresAt, maxTrialEnd) : maxTrialEnd;
+          }
+        }
+      }
+
+      if (!callerAuthorized) {
+        return res.status(403).json({ success: false, error: "Unauthorized handoff" });
+      }
+
+      const planId = verifiedPlanId || (allowedPlans.has(rawPlan) ? rawPlan : "anual");
+      const finalTrialExpiresAt = verifiedTrialExp ?? trialExpiresAt;
+      const payloadB64 = Buffer.from(
+        JSON.stringify({
+          planId,
+          email,
+          name,
+          provider,
+          transactionId,
+          trialExpiresAt: finalTrialExpiresAt,
+          exp: Date.now() + 10 * 60 * 1000,
+        })
+      ).toString("base64url");
+      const sigHex = crypto
+        .createHmac("sha256", secret)
+        .update(payloadB64)
+        .digest("hex");
+
+      return res.json({ success: true, handoffToken: `${payloadB64}.${sigHex}` });
+    } catch {
+      return res.status(500).json({ success: false });
+    }
+  });
+
+  app.post("/api/verify-handoff", (req, res) => {
+    try {
+      const tokenStr = typeof req.body?.handoffToken === "string" ? req.body.handoffToken.trim() : "";
+      const [payloadB64, sigHex] = tokenStr.split(".");
+      if (!payloadB64 || !sigHex || !/^[0-9a-f]{64}$/i.test(sigHex)) {
+        return res.status(400).json({ success: false, verified: false });
+      }
+      const expectedSig = crypto
+        .createHmac("sha256", getTrialHmacSecret())
+        .update(payloadB64)
+        .digest("hex");
+      const sigBuf = Buffer.from(sigHex, "hex");
+      const expBuf = Buffer.from(expectedSig, "hex");
+      if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+        return res.status(400).json({ success: false, verified: false });
+      }
+      const parsed = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
+        planId?: string;
+        email?: string;
+        name?: string;
+        provider?: string;
+        transactionId?: string;
+        trialExpiresAt?: number;
+        exp?: number;
+      };
+      if (!parsed || typeof parsed.exp !== "number" || parsed.exp < Date.now()) {
+        return res.status(400).json({ success: false, verified: false });
+      }
+      return res.json({
+        success: true,
+        verified: true,
+        planId: parsed.planId || "anual",
+        email: parsed.email,
+        name: parsed.name,
+        provider: parsed.provider || "StellaWay",
+        transactionId: parsed.transactionId,
+        trialExpiresAt: parsed.trialExpiresAt,
+      });
+    } catch {
+      return res.status(400).json({ success: false, verified: false });
     }
   });
 

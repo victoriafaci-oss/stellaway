@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { markAppInstalled } from '../lib/previewAccess';
+import { getRememberedUserEmail, hasRegisteredAccess, markAppInstalled } from '../lib/previewAccess';
 
 interface InstallPromptModalProps {
   isOpen: boolean;
@@ -12,6 +12,16 @@ interface InstallPromptModalProps {
 
 type IOSBrowserKind = 'safari' | 'chrome' | 'edge' | 'firefox' | 'inapp';
 
+function readGlobalDeferredPrompt(): any {
+  if (typeof window === 'undefined') return null;
+  return (window as Window & { __stellawayDeferredPrompt?: any }).__stellawayDeferredPrompt || null;
+}
+
+function clearGlobalDeferredPrompt(): void {
+  if (typeof window === 'undefined') return;
+  (window as Window & { __stellawayDeferredPrompt?: any }).__stellawayDeferredPrompt = null;
+}
+
 export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
   isOpen,
   onClose,
@@ -22,65 +32,114 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
   const { t } = useLanguage();
   const [isIOS, setIsIOS] = useState<boolean>(false);
   const [iosBrowser, setIosBrowser] = useState<IOSBrowserKind>('safari');
+  const [isAndroidInApp, setIsAndroidInApp] = useState<boolean>(false);
+  const [alreadyInstalledOnPhone, setAlreadyInstalledOnPhone] = useState<boolean>(false);
   const [isStandalone, setIsStandalone] = useState<boolean>(false);
+  const [livePrompt, setLivePrompt] = useState<any>(() => deferredPrompt || readGlobalDeferredPrompt());
   const [manualGuideOpen, setManualGuideOpen] = useState<boolean>(false);
+  const [openingChrome, setOpeningChrome] = useState<boolean>(false);
   const [installSuccess, setInstallSuccess] = useState<boolean>(false);
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [showSharePointer, setShowSharePointer] = useState<boolean>(false);
   const [guidePlatform, setGuidePlatform] = useState<'ios' | 'android'>('android');
 
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const ua = window.navigator.userAgent || '';
-      const isIosDevice =
-        /iPhone|iPad|iPod/i.test(ua) ||
-        (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
-      setIsIOS(isIosDevice);
-      setGuidePlatform(isIosDevice ? 'ios' : 'android');
+    setLivePrompt(deferredPrompt || readGlobalDeferredPrompt());
+  }, [deferredPrompt, isOpen]);
 
-      if (isIosDevice) {
-        const isKnownInApp =
-          /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line|MicroMessenger|Telegram|Snapchat|Twitter|TikTok|BytedanceWebview|GSA\/|LinkedInApp/i.test(
-            ua
-          );
-        const isChrome = /CriOS/i.test(ua);
-        const isEdge = /EdgiOS/i.test(ua);
-        const isFirefox = /FxiOS/i.test(ua);
-        const hasSafariToken = /Safari/i.test(ua);
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
 
-        if (isKnownInApp || (!hasSafariToken && !isChrome && !isEdge && !isFirefox)) {
-          setIosBrowser('inapp');
-        } else if (isChrome) {
-          setIosBrowser('chrome');
-        } else if (isEdge) {
-          setIosBrowser('edge');
-        } else if (isFirefox) {
-          setIosBrowser('firefox');
-        } else {
-          setIosBrowser('safari');
-        }
+    const handlePromptReady = () => {
+      setLivePrompt(deferredPrompt || readGlobalDeferredPrompt());
+    };
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      (window as Window & { __stellawayDeferredPrompt?: Event | null }).__stellawayDeferredPrompt = e;
+      setLivePrompt(e);
+    };
+
+    window.addEventListener('stellaway-install-prompt-ready', handlePromptReady);
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+
+    const ua = window.navigator.userAgent || '';
+    const isIosDevice =
+      /iPhone|iPad|iPod/i.test(ua) ||
+      (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1);
+    setIsIOS(isIosDevice);
+    setGuidePlatform(isIosDevice ? 'ios' : 'android');
+
+    const isKnownInApp =
+      /WhatsApp|Instagram|FBAN|FBAV|FB_IAB|Line|MicroMessenger|Telegram|Snapchat|Twitter|TikTok|BytedanceWebview|GSA\/|LinkedInApp/i.test(
+        ua
+      );
+
+    if (isIosDevice) {
+      const isChrome = /CriOS/i.test(ua);
+      const isEdge = /EdgiOS/i.test(ua);
+      const isFirefox = /FxiOS/i.test(ua);
+      const hasSafariToken = /Safari/i.test(ua);
+
+      if (isKnownInApp || (!hasSafariToken && !isChrome && !isEdge && !isFirefox)) {
+        setIosBrowser('inapp');
+      } else if (isChrome) {
+        setIosBrowser('chrome');
+      } else if (isEdge) {
+        setIosBrowser('edge');
+      } else if (isFirefox) {
+        setIosBrowser('firefox');
+      } else {
+        setIosBrowser('safari');
       }
+      setIsAndroidInApp(false);
+    } else {
+      const isWebView = /; wv\)/i.test(ua);
+      setIsAndroidInApp(isKnownInApp || isWebView);
+    }
 
-      const standaloneMode =
-        window.matchMedia?.('(display-mode: standalone)').matches ||
-        window.matchMedia?.('(display-mode: fullscreen)').matches ||
-        window.matchMedia?.('(display-mode: minimal-ui)').matches ||
-        Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
-      setIsStandalone(standaloneMode);
-      if (standaloneMode) {
-        markAppInstalled();
+    const standaloneMode =
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.matchMedia?.('(display-mode: fullscreen)').matches ||
+      window.matchMedia?.('(display-mode: minimal-ui)').matches ||
+      Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+    setIsStandalone(standaloneMode);
+    if (standaloneMode) {
+      markAppInstalled();
+    } else {
+      const nav = window.navigator as Navigator & {
+        getInstalledRelatedApps?: () => Promise<Array<{ platform?: string; url?: string }>>;
+      };
+      if (typeof nav.getInstalledRelatedApps === 'function') {
+        nav
+          .getInstalledRelatedApps()
+          .then((apps) => {
+            if (Array.isArray(apps) && apps.length > 0) {
+              setAlreadyInstalledOnPhone(true);
+            }
+          })
+          .catch(() => {
+            // Ignore unsupported getInstalledRelatedApps
+          });
       }
     }
-  }, []);
+
+    return () => {
+      window.removeEventListener('stellaway-install-prompt-ready', handlePromptReady);
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+    };
+  }, [deferredPrompt]);
 
   if (!isOpen) return null;
 
   const handleNativeInstall = async () => {
-    if (deferredPrompt) {
+    const promptEvent = livePrompt || deferredPrompt || readGlobalDeferredPrompt();
+    if (promptEvent) {
       try {
-        deferredPrompt.prompt();
-        const { outcome } = await deferredPrompt.userChoice;
-        if (outcome === 'accepted') {
+        await promptEvent.prompt();
+        const choice = await promptEvent.userChoice;
+        clearGlobalDeferredPrompt();
+        setLivePrompt(null);
+        if (choice?.outcome === 'accepted') {
           markAppInstalled();
           setInstallSuccess(true);
           setTimeout(() => {
@@ -92,8 +151,53 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
         console.error('Error launching install prompt:', err);
       }
     }
-    // If deferredPrompt is unavailable or was already used/dismissed, reveal guided steps
     setManualGuideOpen(true);
+  };
+
+  const handleOpenInChrome = async () => {
+    if (typeof window === 'undefined') return;
+    setOpeningChrome(true);
+    let targetPath = '/';
+
+    try {
+      if (hasRegisteredAccess()) {
+        const planId = window.localStorage.getItem('stellaway_active_plan') || 'anual';
+        const email = getRememberedUserEmail() || undefined;
+        const name = window.localStorage.getItem('stellaway_user_name') || undefined;
+        const provider = window.localStorage.getItem('stellaway_payment_provider') || undefined;
+        const transactionId = window.localStorage.getItem('stellaway_transaction_id') || undefined;
+        const rawExpiry = window.localStorage.getItem('stellaway_trial_expires');
+        const trialExpiresAt = rawExpiry ? Number(rawExpiry) : undefined;
+
+        const res = await fetch('/api/session-handoff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            planId,
+            email,
+            name,
+            provider,
+            transactionId,
+            trialExpiresAt,
+          }),
+          signal: AbortSignal.timeout(2000),
+        });
+        const data = await res.json().catch(() => null);
+        if (res.ok && data?.handoffToken) {
+          targetPath = `/?handoff=${encodeURIComponent(data.handoffToken)}`;
+        }
+      }
+    } catch {
+      // Fallback to direct URL without handoff token
+    } finally {
+      setOpeningChrome(false);
+    }
+
+    const host = window.location.host;
+    const isHttps = window.location.protocol === 'https:';
+    const scheme = isHttps ? 'https' : 'http';
+    const intentUrl = `intent://${host}${targetPath}#Intent;scheme=${scheme};package=com.android.chrome;end`;
+    window.location.href = intentUrl;
   };
 
   const handleCopyAppUrl = async () => {
@@ -292,9 +396,59 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
           </div>
         )}
 
+        {!isStandalone && alreadyInstalledOnPhone && !installSuccess && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/60 text-emerald-100 text-xs leading-relaxed flex items-start gap-2.5 text-left">
+            <span className="material-symbols-outlined text-emerald-300 text-xl shrink-0 mt-0.5">apps</span>
+            <div className="space-y-1">
+              <p className="font-extrabold text-emerald-200">
+                {t('installAlreadyDrawerTitle', '¡StellaWay ya está instalada en tu móvil!')}
+              </p>
+              <p className="text-[11px] text-white/85">
+                {t(
+                  'installAlreadyDrawerDesc',
+                  'Si no ves el icono en la primera pantalla, desliza el dedo hacia arriba desde la pantalla de inicio para abrir el Cajón de Aplicaciones, busca la estrella dorada de StellaWay y arrástrala a tu pantalla.'
+                )}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ANDROID IN-APP BROWSER (e.g. Google Search App, WhatsApp, Instagram): 1-Tap Chrome Launch with Handoff */}
+        {!installSuccess && !isStandalone && !isIOS && guidePlatform === 'android' && isAndroidInApp && (
+          <div className="mb-4 p-4 rounded-2xl bg-sky-500/15 border-2 border-sky-400/70 text-left space-y-3">
+            <div className="flex items-start gap-2.5">
+              <span className="material-symbols-outlined text-sky-300 text-xl shrink-0 mt-0.5">open_in_browser</span>
+              <div>
+                <p className="text-xs font-extrabold text-sky-200">
+                  {t('installAndroidInAppTitle', 'Estás dentro del navegador interno de Google o de otra app')}
+                </p>
+                <p className="text-[11px] text-white/85 mt-1 leading-relaxed">
+                  {t(
+                    'installAndroidInAppDesc',
+                    'Para añadir el icono dorado sin tocar las tres rayas ni compartir manualmente, pulsa este botón: se abrirá Chrome con tu sesión activa para instalarla en 1 toque.'
+                  )}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenInChrome}
+              disabled={openingChrome}
+              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-[#FEE685] via-[#F0DEAA] to-[#E5B54F] text-[#120822] font-black text-xs sm:text-sm uppercase tracking-wider shadow-[0_0_24px_rgba(240,222,170,0.45)] hover:brightness-110 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer border-2 border-white/80 disabled:opacity-60"
+            >
+              <span className="material-symbols-outlined text-lg">launch</span>
+              <span>
+                {openingChrome
+                  ? t('installOpeningChromeBtn', 'Abriendo en Chrome...')
+                  : t('installOpenChromeBtn', 'Abrir en Chrome e Instalar Icono')}
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* PRIMARY ACTION BUTTON: Only shown on Android/Desktop where 1-tap native install exists */}
-        {!installSuccess && !isStandalone && !isIOS && guidePlatform === 'android' && (
-          <div className="mb-4">
+        {!installSuccess && !isStandalone && !isIOS && guidePlatform === 'android' && (!isAndroidInApp || Boolean(livePrompt)) && (
+          <div className="mb-4 space-y-2.5">
             <button
               onClick={handleNativeInstall}
               id="btn-pwa-install-action"
@@ -320,6 +474,56 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
                 {t('installButtonNative', 'Instalar Icono en Pantalla')}
               </span>
             </button>
+
+            {manualGuideOpen && (
+              <div className="p-3.5 rounded-2xl bg-amber-500/15 border border-amber-300/60 text-left space-y-2.5">
+                <p className="text-xs font-bold text-amber-200 flex items-start gap-2">
+                  <span className="material-symbols-outlined text-base shrink-0 mt-0.5">info</span>
+                  <span>
+                    {alreadyInstalledOnPhone
+                      ? t(
+                          'installAlreadyDrawerDesc',
+                          'Si no ves el icono en la primera pantalla, desliza el dedo hacia arriba desde la pantalla de inicio para abrir el Cajón de Aplicaciones, busca la estrella dorada de StellaWay y arrástrala a tu pantalla.'
+                        )
+                      : t(
+                          'installManualHintAndroid',
+                          'Si tu navegador no mostró el aviso automático, toca los 3 puntos ⋮ arriba a la derecha y elige «Añadir a pantalla de inicio» o «Instalar aplicación».'
+                        )}
+                  </span>
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {!alreadyInstalledOnPhone && (
+                    <button
+                      type="button"
+                      onClick={handleOpenInChrome}
+                      disabled={openingChrome}
+                      className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/50 text-sky-100 text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">open_in_browser</span>
+                      <span>
+                        {openingChrome
+                          ? t('installOpeningChromeBtn', 'Abriendo en Chrome...')
+                          : t('installOpenChromeBtn', 'Abrir en Chrome e Instalar Icono')}
+                      </span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCopyAppUrl}
+                    className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/20 text-[#F0DEAA] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-sm">
+                      {copiedLink ? 'check' : 'content_copy'}
+                    </span>
+                    <span>
+                      {copiedLink
+                        ? t('installIosCopiedShort', '¡Copiado!')
+                        : t('installIosCopyBtn', 'Copiar enlace')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 

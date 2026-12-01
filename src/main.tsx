@@ -16,18 +16,33 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
     window.__stellawayDeferredPrompt = e;
+    window.dispatchEvent(new CustomEvent('stellaway-install-prompt-ready'));
   });
 
   window.addEventListener('appinstalled', () => {
     window.__stellawayDeferredPrompt = null;
     markAppInstalled();
+    window.dispatchEvent(new CustomEvent('stellaway-install-prompt-ready'));
   });
 
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     window.addEventListener('load', () => {
+      let hadController = Boolean(navigator.serviceWorker.controller);
       let isRefreshing = false;
+
       navigator.serviceWorker.addEventListener('controllerchange', () => {
+        // Never force-reload on first-time SW claim (it wipes beforeinstallprompt and interrupts return flows)
+        if (!hadController) {
+          hadController = true;
+          return;
+        }
         if (isRefreshing) return;
+
+        const search = window.location.search || '';
+        if (/[?&](pago|session_id|paypal|handoff)=/i.test(search)) {
+          return;
+        }
+
         try {
           if (sessionStorage.getItem('stellaway_sw_reloaded') === '1') return;
           sessionStorage.setItem('stellaway_sw_reloaded', '1');

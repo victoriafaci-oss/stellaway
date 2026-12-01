@@ -76,6 +76,7 @@ export default function App() {
         urlParams.get('success') === 'true' ||
         urlParams.get('status') === 'success' ||
         urlParams.has('session_id') ||
+        urlParams.has('handoff') ||
         urlParams.get('paypal') === 'return';
 
       const requestedTab = urlParams.get('tab') || urlParams.get('view');
@@ -198,7 +199,13 @@ export default function App() {
         }
       }
     };
+    const handlePromptReady = () => {
+      setDeferredInstallPrompt(
+        (window as Window & { __stellawayDeferredPrompt?: Event | null }).__stellawayDeferredPrompt || null
+      );
+    };
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('stellaway-install-prompt-ready', handlePromptReady);
     window.addEventListener('appinstalled', handleAppInstalled);
     standaloneMedia?.addEventListener?.('change', handleDisplayModeChange);
 
@@ -209,6 +216,7 @@ export default function App() {
     // Verify returning payment from Stripe or PayPal server-side before unlocking
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
+      const handoffToken = (urlParams.get('handoff') || '').trim();
       const isCancelledPayment = urlParams.get('pago') === 'cancelado';
       const isPayPalReturn = urlParams.get('paypal') === 'return' && urlParams.has('token');
       const isSuccessPayment =
@@ -260,7 +268,35 @@ export default function App() {
         /checkout\.stripe\.com|buy\.stripe\.com/i.test(document.referrer || '');
       const pendingStripe = peekPendingStripeCheckout();
 
-      if (isCancelledPayment) {
+      if (handoffToken) {
+        window.history.replaceState({}, document.title, window.location.pathname + cleanSearch);
+        fetch('/api/verify-handoff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ handoffToken }),
+        })
+          .then((r) => r.json())
+          .then((data) => {
+            if (data?.verified) {
+              persistAppAccess({
+                planId: data.planId || 'anual',
+                email: data.email || undefined,
+                name: data.name || undefined,
+                trialExpiresAt: data.trialExpiresAt,
+                provider: data.provider || 'StellaWay',
+                transactionId: data.transactionId,
+              });
+              setActivePlanId(data.planId || 'anual');
+              setActiveTab('dashboard');
+              setTabHistory(['dashboard']);
+              setIsAfterPayment(true);
+              setShowInstallModal(true);
+            }
+          })
+          .catch(() => {
+            // Ignore transient handoff error
+          });
+      } else if (isCancelledPayment) {
         consumePendingStripeCheckout();
         window.history.replaceState({}, document.title, window.location.pathname + cleanSearch);
         if (!hasAppAccess()) {
@@ -312,8 +348,8 @@ export default function App() {
             );
           });
       } else if (isSuccessPayment || (isFromStripeReferrer && pendingStripe)) {
-        const consumedPending = consumePendingStripeCheckout();
-        const planParam = urlParams.get('plan') || consumedPending?.planId || 'anual';
+        const currentPending = peekPendingStripeCheckout();
+        const planParam = urlParams.get('plan') || currentPending?.planId || 'anual';
         const sessionId = (urlParams.get('session_id') || '').trim();
         const resolvedPlan =
           planParam === 'free2days' || planParam === 'trial_48h'
@@ -347,6 +383,7 @@ export default function App() {
               if (r.ok) {
                 const data = await r.json();
                 if (data?.hasAccess) {
+                  consumePendingStripeCheckout();
                   cleanHistoryUrl();
                   activateVerifiedAccess({
                     planId: data.planId || resolvedPlan,
@@ -362,7 +399,8 @@ export default function App() {
             }
           }
 
-          if (allowTrustedStripeReturn && (isFromStripeReferrer || Boolean(consumedPending))) {
+          if (allowTrustedStripeReturn && (isFromStripeReferrer || Boolean(currentPending))) {
+            consumePendingStripeCheckout();
             cleanHistoryUrl();
             activateVerifiedAccess({
               planId: resolvedPlan,
@@ -373,6 +411,7 @@ export default function App() {
             return;
           }
 
+          consumePendingStripeCheckout();
           cleanHistoryUrl();
           window.dispatchEvent(
             new CustomEvent('stellaway-payment-notice', {
@@ -387,6 +426,7 @@ export default function App() {
               const r = await fetch(`/api/stripe-session-details?sessionId=${encodeURIComponent(sessionId)}`);
               const info = await r.json().catch(() => null);
               if (r.ok && info?.success && info?.verified) {
+                consumePendingStripeCheckout();
                 cleanHistoryUrl();
                 activateVerifiedAccess({
                   planId: info.planId || resolvedPlan,
@@ -401,6 +441,7 @@ export default function App() {
                 return checkStripeSession(1);
               }
               if (r.ok && info && info.verified === false && info.paymentStatus === 'unpaid') {
+                consumePendingStripeCheckout();
                 cleanHistoryUrl();
                 window.dispatchEvent(
                   new CustomEvent('stellaway-payment-notice', {
@@ -435,6 +476,7 @@ export default function App() {
             .then((r) => r.json())
             .then((data) => {
               if (data?.hasAccess) {
+                consumePendingStripeCheckout();
                 persistAppAccess({
                   planId: data.planId || 'anual',
                   email: data.customerEmail || rememberedEmail,
@@ -458,6 +500,7 @@ export default function App() {
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('stellaway-install-prompt-ready', handlePromptReady);
       window.removeEventListener('appinstalled', handleAppInstalled);
       standaloneMedia?.removeEventListener?.('change', handleDisplayModeChange);
       window.removeEventListener('open-install-modal', handleOpenInstall);
@@ -756,6 +799,7 @@ export default function App() {
             onExploreEclipse2027={() => navigateTo('eclipse2027')}
             onExploreWeather={() => navigateTo('weather')}
             onExploreShop={() => navigateTo('shop')}
+            onTriggerInstall={() => setShowInstallModal(true)}
             openModal={(type) => setModalType(type)}
           />
         )}
