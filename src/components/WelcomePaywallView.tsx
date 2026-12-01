@@ -11,8 +11,8 @@ import {
   isV2OpenMode,
   markPendingStripeCheckout,
   persistAppAccess,
+  verifyAccessByEmail,
 } from '../lib/previewAccess';
-import { isEmbeddedInAppBrowser } from '../lib/firebase';
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 
 interface WelcomePaywallViewProps {
@@ -49,7 +49,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   onTriggerInstall,
 }) => {
   const { t, language } = useLanguage();
-  const { user, signIn, saveUserProfileData, authErrorCode, clearAuthError } = useAuth();
+  const { user, saveUserProfileData } = useAuth();
   const [selectedPlan, setSelectedPlan] = useState<'free2days' | 'mensual' | 'anual'>(selectedPlanDefault);
   const [showCancelModal, setShowCancelModal] = useState<boolean>(false);
   const [restoreEmail, setRestoreEmail] = useState('');
@@ -112,46 +112,6 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const [v2PreviewState, setV2PreviewState] = useState<'post_register' | 'paywall'>('post_register');
   const hasAccess = hasAppAccess() || Boolean(paymentSuccessData);
   const showUnlockedVisual = v2Mode ? v2PreviewState === 'post_register' : hasAccess;
-
-  const getGoogleErrorMessage = (code?: string | null): string => {
-    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
-    switch (code) {
-      case 'auth/unauthorized-domain':
-        return `${t(
-          'welcomeRestoreGoogleUnauthorizedDomain',
-          'Este dominio aún no está autorizado en Firebase Auth. Añádelo en Firebase Console → Authentication → Settings → Authorized domains:'
-        )} ${currentHost}`;
-      case 'auth/popup-blocked':
-        return t(
-          'welcomeRestoreGooglePopupBlocked',
-          'Tu navegador bloqueó la ventana de Google. Permite las ventanas emergentes o abre StellaWay en Safari / Chrome.'
-        );
-      case 'auth/popup-closed-by-user':
-      case 'auth/cancelled-popup-request':
-        return t(
-          'welcomeRestoreGooglePopupClosed',
-          'Se cerró la ventana de acceso de Google antes de completar el inicio de sesión. Inténtalo de nuevo.'
-        );
-      case 'stellaway/embedded-browser':
-        return t(
-          'welcomeRestoreGoogleEmbeddedBrowser',
-          'Estás dentro del navegador interno de una app (WhatsApp/Instagram). Pulsa en los 3 puntos o Compartir y selecciona «Abrir en Safari / Chrome» para entrar con Google.'
-        );
-      case 'auth/network-request-failed':
-        return t(
-          'welcomeRestoreGoogleNetworkErr',
-          'Error de red al conectar con Google. Comprueba tu conexión e inténtalo de nuevo.'
-        );
-      default:
-        return t('welcomeRestoreGoogleErr', 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
-    }
-  };
-
-  useEffect(() => {
-    if (authErrorCode) {
-      setRestoreErrorMsg(getGoogleErrorMessage(authErrorCode));
-    }
-  }, [authErrorCode]);
 
   // Check saved trial on mount & listen for payment notices
   useEffect(() => {
@@ -263,39 +223,28 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
 
       // Before enforcing local device trial limit, verify if this email already holds active access
-      try {
-        const accessRes = await fetch('/api/verify-existing-access', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: cleanEmail, language }),
+      const existing = await verifyAccessByEmail(cleanEmail, language);
+      if (existing.hasAccess) {
+        const resolvedPlanId = existing.planId || 'anual';
+        persistAppAccess({
+          planId: resolvedPlanId,
+          email: existing.customerEmail || cleanEmail,
+          name: `${cleanFirst} ${cleanLast}`.trim(),
+          trialExpiresAt: existing.trialExpiresAt,
+          provider: existing.provider || 'Stripe Payments',
+          transactionId: existing.subscriptionId,
         });
-        if (accessRes.ok) {
-          const accessData = await accessRes.json();
-          if (accessData?.hasAccess) {
-            const resolvedPlanId = accessData.planId || 'anual';
-            persistAppAccess({
-              planId: resolvedPlanId,
-              email: accessData.customerEmail || cleanEmail,
-              name: `${cleanFirst} ${cleanLast}`.trim(),
-              trialExpiresAt: accessData.trialExpiresAt,
-              provider: accessData.provider || 'Stripe Payments',
-              transactionId: accessData.subscriptionId,
-            });
-            if (user) {
-              saveUserProfileData({
-                subscriptionPlan: resolvedPlanId,
-                accessActive: true,
-                trialEmail: accessData.customerEmail || cleanEmail,
-                ...(accessData.trialExpiresAt ? { trialExpiresAt: accessData.trialExpiresAt } : {}),
-                paymentProvider: accessData.provider || 'Stripe Payments',
-              }).catch(() => {});
-            }
-            onEnterApp();
-            return;
-          }
+        if (user) {
+          saveUserProfileData({
+            subscriptionPlan: resolvedPlanId,
+            accessActive: true,
+            trialEmail: existing.customerEmail || cleanEmail,
+            ...(existing.trialExpiresAt ? { trialExpiresAt: existing.trialExpiresAt } : {}),
+            paymentProvider: existing.provider || 'Stripe Payments',
+          }).catch(() => {});
         }
-      } catch {
-        // Proceed with standard 48h registration flow
+        onEnterApp();
+        return;
       }
 
       if (usedEmails.includes(cleanEmail) || deviceUsed === 'true') {
@@ -482,6 +431,23 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
         }
         safeStorageSet('stellaway_user_email', cleanEmail);
         safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
+
+        // If this email already has an active pass or membership, unlock immediately without charging again
+        const existing = await verifyAccessByEmail(cleanEmail, language);
+        if (existing.hasAccess) {
+          const resolvedPlanId = existing.planId || 'anual';
+          persistAppAccess({
+            planId: resolvedPlanId,
+            email: existing.customerEmail || cleanEmail,
+            name: cardHolder.trim() || undefined,
+            trialExpiresAt: existing.trialExpiresAt,
+            provider: existing.provider || 'Stripe Payments',
+            transactionId: existing.subscriptionId,
+          });
+          setIsProcessingPayment(false);
+          onEnterApp();
+          return;
+        }
       }
 
       markPendingStripeCheckout(selectedPlan, 'checkout');
@@ -578,54 +544,46 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
     setIsRestoringAccess(true);
     try {
       safeStorageSet('stellaway_user_email', cleanEmail);
+      safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
 
-      // Check if an active non-expired local trial matches this email
-      const savedTrialEmail = safeStorageGet('stellaway_trial_email')?.toLowerCase();
-      const savedTrialExpires = Number(safeStorageGet('stellaway_trial_expires') || '0');
-      if (savedTrialEmail === cleanEmail && savedTrialExpires > Date.now()) {
-        persistAppAccess({
-          planId: 'free2days',
-          email: cleanEmail,
-          trialExpiresAt: savedTrialExpires,
-          provider: 'StellaWay 48h Trial',
-        });
-        onEnterApp();
-        return;
-      }
-
-      const res = await fetch('/api/verify-existing-access', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: cleanEmail, language }),
-      });
-      const data = await res.json();
-      if (res.ok && data?.hasAccess) {
-        const resolvedPlanId = data.planId || 'anual';
+      const result = await verifyAccessByEmail(cleanEmail, language);
+      if (result.hasAccess) {
+        const resolvedPlanId = result.planId || 'anual';
         persistAppAccess({
           planId: resolvedPlanId,
-          email: data.customerEmail || cleanEmail,
-          trialExpiresAt: data.trialExpiresAt,
-          provider: data.provider || 'Stripe Payments',
-          transactionId: data.subscriptionId,
+          email: result.customerEmail || cleanEmail,
+          trialExpiresAt: result.trialExpiresAt,
+          provider: result.provider || 'Stripe Payments',
+          transactionId: result.subscriptionId,
         });
         if (user) {
           saveUserProfileData({
             subscriptionPlan: resolvedPlanId,
             accessActive: true,
-            trialEmail: data.customerEmail || cleanEmail,
-            ...(data.trialExpiresAt ? { trialExpiresAt: data.trialExpiresAt } : {}),
-            paymentProvider: data.provider || 'Stripe Payments',
+            trialEmail: result.customerEmail || cleanEmail,
+            ...(result.trialExpiresAt ? { trialExpiresAt: result.trialExpiresAt } : {}),
+            paymentProvider: result.provider || 'Stripe Payments',
           }).catch(() => {});
         }
         onEnterApp();
         return;
       }
 
-      if (data?.stripeConfigured === false) {
+      if (result.networkError) {
+        setRestoreErrorMsg(
+          t(
+            'welcomeRestoreNetworkErr',
+            'No se pudo comprobar tu suscripción en este momento. Comprueba tu conexión e inténtalo de nuevo.'
+          )
+        );
+        return;
+      }
+
+      if (result.stripeConfigured === false) {
         setRestoreErrorMsg(
           t(
             'welcomeRestoreStripeUnconfigured',
-            'La verificación automática por email requiere configurar STRIPE_SECRET_KEY en las variables de entorno del servidor (Vercel). Si vinculaste tu cuenta antes, prueba «Entrar con Google».'
+            'La verificación automática por email requiere configurar STRIPE_SECRET_KEY en las variables de entorno del servidor (Vercel).'
           )
         );
         return;
@@ -634,53 +592,16 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       setRestoreErrorMsg(
         t(
           'welcomeRestoreNotFound',
-          'No encontramos una suscripción activa para ese email. Si usaste Google, pulsa «Entrar con Google», o activa tu pase abajo.'
+          'No encontramos una suscripción activa para ese email. Asegúrate de escribir el mismo correo de tu compra o activa tu pase abajo.'
         )
       );
     } catch {
       setRestoreErrorMsg(
         t(
           'welcomeRestoreNetworkErr',
-          'No se pudo comprobar tu suscripción en este momento. Inténtalo de nuevo o entra con Google.'
+          'No se pudo comprobar tu suscripción en este momento. Comprueba tu conexión e inténtalo de nuevo.'
         )
       );
-    } finally {
-      setIsRestoringAccess(false);
-    }
-  };
-
-  const handleRestoreWithGoogle = async () => {
-    setRestoreErrorMsg('');
-    setRestoreStatusMsg('');
-    clearAuthError();
-    setIsRestoringAccess(true);
-    try {
-      const result = await signIn();
-      if (result?.redirected) {
-        setRestoreStatusMsg(
-          t('welcomeRestoreGoogleRedirecting', 'Redirigiendo a Google para iniciar sesión...')
-        );
-        return;
-      }
-
-      if (result?.recoveredAccess || hasAppAccess()) {
-        onEnterApp();
-        return;
-      }
-
-      const signedEmail = result?.user?.email || '';
-      if (signedEmail && !restoreEmail) {
-        setRestoreEmail(signedEmail);
-      }
-
-      setRestoreErrorMsg(
-        `${t(
-          'welcomeRestoreGoogleConnectedNoPass',
-          'Cuenta Google conectada, pero no encontramos un pase activo asociado a ese email. Si pagaste con otro correo, introdúcelo abajo en «Recuperar Acceso».'
-        )}${signedEmail ? ` (${signedEmail})` : ''}`
-      );
-    } catch (err: any) {
-      setRestoreErrorMsg(getGoogleErrorMessage(err?.code));
     } finally {
       setIsRestoringAccess(false);
     }
@@ -703,6 +624,20 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       className="w-full max-w-7xl mx-auto px-4 sm:px-8 pt-6 pb-20 space-y-8 animate-fadeIn text-slate-100"
       style={{ fontFamily: "'Plus Jakarta Sans', sans-serif" }}
     >
+      {/* Direct button to return to the Landing Page (where footer promo & overview live) */}
+      {onNavigateTab && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            id="btn-back-to-landing"
+            onClick={() => onNavigateTab('landing')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-slate-100 text-xs font-bold transition-colors cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-base">arrow_back</span>
+            <span>{t('welcomeBackToLandingBtn', 'Volver a la Portada (Landing)')}</span>
+          </button>
+        </div>
+      )}
       {/* V2 STUDIO ONLY: Switcher to inspect both Post-Registration Confirmation & Pre-Registration Plans */}
       {v2Mode && (
         <div className="rounded-2xl p-4 bg-emerald-950/50 border border-emerald-400/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
@@ -1021,40 +956,23 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
         </div>
       </div>
 
-      {/* ALREADY REGISTERED / DIRECT ACCESS RECOVERY (for fresh installs or iOS/Android PWA switches) */}
+      {/* ALREADY REGISTERED / DIRECT ACCESS RECOVERY BY EMAIL */}
       {!showUnlockedVisual && (
         <div className="rounded-2xl p-5 sm:p-6 bg-[#0B1222] border border-sky-400/35 shadow-xl space-y-4">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
-                <span className="material-symbols-outlined text-sm">login</span>
-                {t('welcomeAlreadyRegBadge', '¿Ya estabas registrado o reinstalaste la app?')}
-              </span>
-              <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                {t('welcomeAlreadyRegTitle', 'Recupera tu acceso directo en un paso')}
-              </h3>
-              <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
-                {t(
-                  'welcomeAlreadyRegDesc',
-                  'Si ya activaste tu suscripción o conectaste tu cuenta de Google en otro navegador o antes de instalar la app en tu teléfono, inicia sesión aquí para entrar directamente.'
-                )}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={handleRestoreWithGoogle}
-              disabled={isRestoringAccess}
-              className="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
-            >
-              <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48">
-                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
-                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
-                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
-                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
-              </svg>
-              <span>{t('welcomeRestoreGoogleBtn', 'Entrar con Google')}</span>
-            </button>
+          <div className="space-y-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-300">
+              <span className="material-symbols-outlined text-sm">login</span>
+              {t('welcomeAlreadyRegBadge', '¿Ya estabas registrado o reinstalaste la app?')}
+            </span>
+            <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
+              {t('welcomeAlreadyRegTitle', 'Recupera tu acceso directo con tu email')}
+            </h3>
+            <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+              {t(
+                'welcomeAlreadyRegDesc',
+                'Si ya activaste tu suscripción o pase de acceso antes o en otro navegador, introduce tu correo electrónico aquí para entrar directamente.'
+              )}
+            </p>
           </div>
 
           <form onSubmit={handleRestoreByEmail} className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-white/10">
@@ -1066,7 +984,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                 setRestoreErrorMsg('');
                 setRestoreStatusMsg('');
               }}
-              placeholder={t('welcomeRestoreEmailPlaceholder', 'Introduce el email de tu suscripción Stripe...')}
+              placeholder={t('welcomeRestoreEmailPlaceholder', 'Introduce el email de tu suscripción o registro...')}
               className="flex-1 bg-[#06080F] border border-white/20 rounded-xl px-3.5 py-2.5 text-white text-xs sm:text-sm font-medium placeholder-slate-500 focus:border-sky-400 outline-none"
             />
             <button
@@ -1083,25 +1001,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             <p className="text-xs text-emerald-300 font-medium">{restoreStatusMsg}</p>
           )}
           {restoreErrorMsg && (
-            <div className="space-y-2">
-              <p className="text-xs text-amber-300 font-medium">{restoreErrorMsg}</p>
-              {typeof window !== 'undefined' &&
-                isEmbeddedInAppBrowser() &&
-                !/iPhone|iPad|iPod/i.test(window.navigator.userAgent || '') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const host = window.location.host;
-                      const scheme = window.location.protocol === 'https:' ? 'https' : 'http';
-                      window.location.href = `intent://${host}/#Intent;scheme=${scheme};package=com.android.chrome;end`;
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-300/50 text-sky-100 text-xs font-bold cursor-pointer transition-colors"
-                  >
-                    <span className="material-symbols-outlined text-sm">open_in_browser</span>
-                    <span>{t('welcomeOpenChromeBtn', 'Abrir directo en Chrome')}</span>
-                  </button>
-                )}
-            </div>
+            <p className="text-xs text-amber-300 font-medium">{restoreErrorMsg}</p>
           )}
         </div>
       )}

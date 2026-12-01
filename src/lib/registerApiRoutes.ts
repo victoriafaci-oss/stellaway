@@ -633,7 +633,7 @@ export function registerApiRoutes(app: Express) {
           return null;
         }
 
-        if (s.mode === "payment" && s.payment_status === "paid" && typeof s.created === "number") {
+        if ((s.payment_status === "paid" || s.payment_status === "no_payment_required") && typeof s.created === "number") {
           const maxAgeMs = resolvedPlan === "mensual" ? 32 * 24 * 3600 * 1000 : 366 * 24 * 3600 * 1000;
           if (nowMs - s.created * 1000 < maxAgeMs) {
             return {
@@ -755,7 +755,7 @@ export function registerApiRoutes(app: Express) {
 
           // Case-insensitive recent completed Checkout Sessions fallback (handles uppercase email entered at checkout)
           const recentSessRes = await fetch(
-            `https://api.stripe.com/v1/checkout/sessions?limit=50&status=complete&expand[]=data.line_items`,
+            `https://api.stripe.com/v1/checkout/sessions?limit=100&status=complete&expand[]=data.line_items`,
             {
               headers: { Authorization: `Bearer ${stripeSecret}` },
               signal: AbortSignal.timeout(8000),

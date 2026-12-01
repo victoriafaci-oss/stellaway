@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useOfflineStorage } from '../lib/offlineStorage';
 import { StellaLogo } from './StellaLogo';
-import { hasAppAccess, shouldSkipLanding } from '../lib/previewAccess';
+import { hasAppAccess } from '../lib/previewAccess';
 
 interface TopBarProps {
   activeTab: ActiveTab;
@@ -48,9 +48,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     };
   }, []);
 
-  const showBackButton =
-    activeTab !== 'dashboard' &&
-    !(activeTab === 'welcome' && shouldSkipLanding() && !hasAppAccess());
+  const showBackButton = activeTab !== 'dashboard';
 
   return (
     <div className="w-full bg-[#130B22]/95 backdrop-blur-xl border-b border-[#FEE685]/20 px-2 sm:px-4 md:px-6 pt-[calc(0.5rem+env(safe-area-inset-top))] pb-2 sm:pt-[calc(0.625rem+env(safe-area-inset-top))] sm:pb-2.5 flex items-center justify-between sticky top-0 z-30 shadow-lg shadow-black/40">
@@ -81,7 +79,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Center Area: Nombre de la app StellaWay con el diseño de la estrella y tipografía serif (Always cleanly positioned with no overlaps) */}
       <div
-        onClick={() => setActiveTab('dashboard')}
+        onClick={() => setActiveTab(!hasAppAccess() && activeTab === 'welcome' ? 'landing' : 'dashboard')}
         className="flex-1 flex items-center justify-center px-1 sm:px-2 cursor-pointer hover:opacity-95 transition-opacity select-none z-10 min-w-0"
       >
         <StellaLogo size="md" />

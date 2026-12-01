@@ -527,10 +527,6 @@ export default function App() {
       ) {
         setActiveTab('dashboard');
         setTabHistory(['dashboard']);
-      } else if (shouldSkipLanding() && activeTab === 'landing') {
-        const nextTab: ActiveTab = hasAppAccess() ? 'dashboard' : 'welcome';
-        setActiveTab(nextTab);
-        setTabHistory([nextTab]);
       }
     };
 
@@ -611,7 +607,7 @@ export default function App() {
   };
 
   const handleGoBack = () => {
-    // On the initial welcome/paywall page, if access active go to dashboard; otherwise only return to landing if not installed
+    // On the initial welcome/paywall page, if access active go to dashboard; otherwise always allow returning to landing
     if (activeTab === 'welcome') {
       if (isV2OpenMode()) {
         setActiveTab('landing');
@@ -619,7 +615,7 @@ export default function App() {
       } else if (hasAppAccess()) {
         setActiveTab('dashboard');
         setTabHistory(['dashboard']);
-      } else if (!shouldSkipLanding()) {
+      } else {
         setActiveTab('landing');
         setTabHistory(['landing']);
       }

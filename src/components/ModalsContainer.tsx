@@ -4,7 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
 import { SubscriptionCancellationModal } from './SubscriptionCancellationModal';
 import { withStripeLocale } from '../lib/i18nHelpers';
-import { persistAppAccess } from '../lib/previewAccess';
+import { persistAppAccess, verifyAccessByEmail } from '../lib/previewAccess';
 import {
   watchLivePosition,
   formatCoordinatesDMS,
@@ -422,6 +422,24 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                                   // Ignore storage access errors
                                 }
 
+                                const existing = await verifyAccessByEmail(cleanEmail, language);
+                                if (existing.hasAccess) {
+                                  persistAppAccess({
+                                    planId: existing.planId || 'anual',
+                                    email: existing.customerEmail || cleanEmail,
+                                    name: `${cleanFirst} ${cleanLast}`.trim(),
+                                    trialExpiresAt: existing.trialExpiresAt,
+                                    provider: existing.provider || 'Stripe Payments',
+                                    transactionId: existing.subscriptionId,
+                                  });
+                                  setRegisteredTrialEmail(existing.customerEmail || cleanEmail);
+                                  setEmailSentStep(false);
+                                  setTrialErrorMsg('');
+                                  closeModal();
+                                  setActiveTab('dashboard');
+                                  return;
+                                }
+
                                 const res = await fetch('/api/verify-trial-email', {
                                   method: 'POST',
                                   headers: { 'Content-Type': 'application/json' },
@@ -429,8 +447,27 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                                 });
                                 const data = await res.json();
 
-                                if (res.ok && data?.emailOtpUnavailable) {
-                                  window.location.href = data.stripeTrialUrl || withStripeLocale('https://buy.stripe.com/dRmcN7a3J5YTdZpcoV1ZS06', language);
+                                if (res.ok && data?.verified === true) {
+                                  const resolvedPlanId = data.planId || 'free2days';
+                                  const isTrial = resolvedPlanId === 'free2days' || resolvedPlanId === 'trial_48h';
+                                  const trialExpiresAt = isTrial
+                                    ? data.expiresAt
+                                      ? new Date(data.expiresAt).getTime()
+                                      : Date.now() + 172800000
+                                    : undefined;
+                                  persistAppAccess({
+                                    planId: resolvedPlanId,
+                                    email: data.email || cleanEmail,
+                                    name: `${cleanFirst} ${cleanLast}`.trim(),
+                                    trialExpiresAt,
+                                    provider: data.provider || 'StellaWay 48h Trial',
+                                    transactionId: data.trialId,
+                                  });
+                                  setRegisteredTrialEmail(data.email || cleanEmail);
+                                  setEmailSentStep(false);
+                                  setTrialErrorMsg('');
+                                  closeModal();
+                                  setActiveTab('dashboard');
                                   return;
                                 }
 
@@ -1103,6 +1140,26 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                   {t('mcQuickSettingsTitle', 'Ajustes, Tarifas & Perfil')}
                 </h3>
                 <p className="text-[11px] text-[#594A70] font-bold truncate">{t('mcQuickSettingsDesc', 'Suscripciones, cuotas y métodos de pago')}</p>
+              </div>
+              <span className="material-symbols-outlined text-[#594A70] group-hover:text-[#24153F] text-base shrink-0">arrow_forward</span>
+            </button>
+
+            {/* 7. Portada / Landing Principal */}
+            <button
+              onClick={() => {
+                closeModal();
+                setActiveTab('landing');
+              }}
+              className="p-3.5 rounded-2xl bg-white/70 hover:bg-white border border-[#E6CA65] hover:border-[#24153F] shadow-sm transition-all flex items-center gap-3 text-left group cursor-pointer w-full"
+            >
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center shrink-0 border border-amber-300 group-hover:scale-105 transition-transform">
+                <span className="material-symbols-outlined text-xl">home</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-xs sm:text-sm font-extrabold text-[#120D1C] group-hover:text-[#24153F] transition-colors font-['Plus_Jakarta_Sans'] truncate">
+                  {t('mcQuickLandingTitle', 'Portada Principal (Landing)')}
+                </h3>
+                <p className="text-[11px] text-[#594A70] font-bold truncate">{t('mcQuickLandingDesc', 'Volver a la página de bienvenida y promoción')}</p>
               </div>
               <span className="material-symbols-outlined text-[#594A70] group-hover:text-[#24153F] text-base shrink-0">arrow_forward</span>
             </button>

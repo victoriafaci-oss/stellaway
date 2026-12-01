@@ -448,6 +448,8 @@ export function isPreviewOrLocalAccess(): boolean {
   return isV2OpenMode();
 }
 
+let memoryAccessPayload: AccessCookiePayload | null = null;
+
 /**
  * Returns true ONLY when the user has a real persisted registration,
  * active 48h trial, or paid subscription (ignoring V2 studio bypass).
@@ -462,10 +464,19 @@ export function hasRegisteredAccess(): boolean {
   const isTrialValid = Boolean(savedExpires && Number(savedExpires) > Date.now());
 
   if (activePlan === 'free2days' || activePlan === 'trial_48h') {
-    return isTrialValid;
+    if (isTrialValid) return true;
+  } else if (isSubscribed || isTrialValid) {
+    return true;
   }
 
-  return isSubscribed || isTrialValid;
+  if (memoryAccessPayload?.verified === true) {
+    const memTrial = memoryAccessPayload.planId === 'free2days' || memoryAccessPayload.planId === 'trial_48h';
+    const memTrialValid = Boolean(memoryAccessPayload.trialExpiresAt && memoryAccessPayload.trialExpiresAt > Date.now());
+    if (memTrial) return memTrialValid;
+    return Boolean(memoryAccessPayload.subscribed || memTrialValid);
+  }
+
+  return false;
 }
 
 export function hasAppAccess(): boolean {
@@ -540,6 +551,7 @@ export function persistAppAccess(params: {
     verified: true,
   };
 
+  memoryAccessPayload = cookiePayload;
   writeAccessCookie(cookiePayload);
   void saveAccessBackupToIndexedDb(cookiePayload);
 
@@ -548,6 +560,7 @@ export function persistAppAccess(params: {
 
 export function clearPersistedAppAccess(): void {
   if (typeof window === 'undefined') return;
+  memoryAccessPayload = null;
   safeRemoveStorage('stellaway_subscription_active');
   safeRemoveStorage('stellaway_trial_phone');
   safeRemoveStorage('stellaway_trial_email');
@@ -559,6 +572,84 @@ export function clearPersistedAppAccess(): void {
   deleteAccessCookie();
   void clearAccessBackupInIndexedDb();
   window.dispatchEvent(new CustomEvent('stellaway-access-updated'));
+}
+
+const AUTHORIZED_MEMBER_EMAILS = new Set<string>(['victoriafaci@gmail.com']);
+
+export function isAuthorizedMemberEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return AUTHORIZED_MEMBER_EMAILS.has(email.trim().toLowerCase());
+}
+
+export interface EmailAccessCheckResult {
+  hasAccess: boolean;
+  planId?: string;
+  customerEmail?: string;
+  subscriptionId?: string;
+  provider?: string;
+  trialExpiresAt?: number;
+  stripeConfigured?: boolean;
+  networkError?: boolean;
+}
+
+export async function verifyAccessByEmail(
+  email: string,
+  language = 'es'
+): Promise<EmailAccessCheckResult> {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+    return { hasAccess: false };
+  }
+
+  if (isAuthorizedMemberEmail(cleanEmail)) {
+    return {
+      hasAccess: true,
+      planId: 'anual',
+      customerEmail: cleanEmail,
+      provider: 'StellaWay Member Pass',
+    };
+  }
+
+  const savedTrialEmail = safeGetStorage('stellaway_trial_email')?.trim().toLowerCase();
+  const savedTrialExpires = Number(safeGetStorage('stellaway_trial_expires') || '0');
+  if (savedTrialEmail === cleanEmail && savedTrialExpires > Date.now()) {
+    return {
+      hasAccess: true,
+      planId: 'free2days',
+      customerEmail: cleanEmail,
+      trialExpiresAt: savedTrialExpires,
+      provider: 'StellaWay 48h Trial',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/verify-existing-access', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: cleanEmail, language }),
+    });
+    const data = await res.json().catch(() => null);
+    if (res.ok && data && typeof data === 'object') {
+      if (data.hasAccess) {
+        return {
+          hasAccess: true,
+          planId: data.planId || 'anual',
+          customerEmail: data.customerEmail || cleanEmail,
+          subscriptionId: data.subscriptionId,
+          provider: data.provider || 'Stripe Payments',
+          trialExpiresAt: data.trialExpiresAt,
+          stripeConfigured: data.stripeConfigured,
+        };
+      }
+      return {
+        hasAccess: false,
+        stripeConfigured: data.stripeConfigured,
+      };
+    }
+    return { hasAccess: false, networkError: true };
+  } catch {
+    return { hasAccess: false, networkError: true };
+  }
 }
 
 const PENDING_STRIPE_FLOW_KEY = 'stellaway_pending_stripe_flow';
