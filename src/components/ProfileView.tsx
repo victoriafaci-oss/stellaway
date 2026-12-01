@@ -16,6 +16,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ nightVision, setNightV
   const { t, language } = useLanguage();
   const { stats, clearAllOfflineData } = useOfflineStorage();
   const [confirmClearOffline, setConfirmClearOffline] = useState(false);
+  const [googleAuthError, setGoogleAuthError] = useState('');
 
   const [localLogs, setLocalLogs] = useState<ObservationLog[]>([
     {
@@ -137,7 +138,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ nightVision, setNightV
             </button>
           ) : (
             <button
-              onClick={() => signIn()}
+              onClick={async () => {
+                setGoogleAuthError('');
+                try {
+                  await signIn();
+                } catch (err: any) {
+                  const code = err?.code || '';
+                  if (code === 'auth/unauthorized-domain') {
+                    setGoogleAuthError(
+                      `${t('welcomeRestoreGoogleUnauthorizedDomain', 'Este dominio aún no está autorizado en Firebase Auth:')} ${window.location.hostname}`
+                    );
+                  } else if (code === 'stellaway/embedded-browser') {
+                    setGoogleAuthError(
+                      t('welcomeRestoreGoogleEmbeddedBrowser', 'Abre StellaWay en Safari o Chrome para entrar con Google.')
+                    );
+                  } else if (code === 'auth/popup-blocked') {
+                    setGoogleAuthError(
+                      t('welcomeRestoreGooglePopupBlocked', 'Tu navegador bloqueó la ventana de Google.')
+                    );
+                  } else {
+                    setGoogleAuthError(
+                      t('welcomeRestoreGoogleErr', 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.')
+                    );
+                  }
+                }
+              }}
               className="px-6 py-3 rounded-2xl bg-[#0284C7] hover:bg-[#0369A1] text-white font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2.5 transition-all shadow-lg cursor-pointer border border-[#7DD3FC]/50"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 48 48">
@@ -175,6 +200,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({ nightVision, setNightV
           </button>
         </div>
       </div>
+
+      {googleAuthError && (
+        <div className="mb-6 px-4 py-3 rounded-2xl bg-red-950/60 border border-red-400/45 text-red-200 text-xs font-semibold">
+          {googleAuthError}
+        </div>
+      )}
 
       {/* iPhone Safari Install Notice */}
       <div className="mb-6 px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-400/35 text-amber-200 text-xs font-semibold flex items-center gap-2.5">

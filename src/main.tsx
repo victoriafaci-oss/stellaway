@@ -25,6 +25,19 @@ if (typeof window !== 'undefined') {
 
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     window.addEventListener('load', () => {
+      let isRefreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (isRefreshing) return;
+        try {
+          if (sessionStorage.getItem('stellaway_sw_reloaded') === '1') return;
+          sessionStorage.setItem('stellaway_sw_reloaded', '1');
+        } catch {
+          // Ignore sessionStorage errors
+        }
+        isRefreshing = true;
+        window.location.reload();
+      });
+
       navigator.serviceWorker
         .register('/sw.js', { updateViaCache: 'none' })
         .then((registration) => {
@@ -61,12 +74,58 @@ if (typeof window !== 'undefined') {
   }
 }
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  declare props: { children: React.ReactNode };
+  declare state: { hasError: boolean; message: string };
+
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Error inesperado' };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('StellaWay render error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#130B22] text-white flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md rounded-2xl border border-amber-300/30 bg-[#1E1233] p-6 shadow-2xl space-y-4">
+            <h1 className="text-xl font-bold text-[#FEE685]">StellaWay</h1>
+            <p className="text-sm text-slate-300">
+              Se ha producido un problema al cargar la vista. Pulsa para recargar la aplicación.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-5 py-2.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 text-sm font-bold cursor-pointer"
+            >
+              Recargar StellaWay
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <AuthProvider>
-      <LanguageProvider>
-        <App />
-      </LanguageProvider>
-    </AuthProvider>
+    <AppErrorBoundary>
+      <AuthProvider>
+        <LanguageProvider>
+          <App />
+        </LanguageProvider>
+      </AuthProvider>
+    </AppErrorBoundary>
   </React.StrictMode>
 );

@@ -2,6 +2,8 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
@@ -13,6 +15,7 @@ import {
   getDocFromServer
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { isAiStudioEnvironment, isPwaShortcutLaunch } from './previewAccess';
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
@@ -29,10 +32,12 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope('https://www.googleapis.com/auth/calendar');
 googleProvider.addScope('https://www.googleapis.com/auth/calendar.events');
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // In-memory token management
 let isSigningIn = false;
 let cachedAccessToken: string | null = null;
+let pendingRedirectError: any = null;
 
 // Error handling interface
 export enum OperationType {
@@ -80,16 +85,50 @@ export function handleFirestoreError(
 export async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
+  } catch {
     // Silent catch for initial offline/unauthenticated state
   }
+}
+
+export function isEmbeddedInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /FBAN|FBAV|Instagram|WhatsApp|Line\/|MicroMessenger|wv\)/i.test(ua);
+}
+
+export function consumePendingRedirectError(): any {
+  const err = pendingRedirectError;
+  pendingRedirectError = null;
+  return err;
 }
 
 // Auth state initialization
 export const initAuth = (
   onAuthSuccess?: (user: User, token: string | null) => void,
-  onAuthFailure?: () => void
+  onAuthFailure?: () => void,
+  onRedirectError?: (error: any) => void
 ) => {
+  getRedirectResult(auth)
+    .then((result) => {
+      if (result) {
+        const credential = GoogleAuthProvider.credentialFromResult(result);
+        const accessToken = credential?.accessToken || null;
+        if (accessToken) {
+          cachedAccessToken = accessToken;
+        }
+        if (result.user && onAuthSuccess) {
+          onAuthSuccess(result.user, cachedAccessToken);
+        }
+      }
+    })
+    .catch((err) => {
+      console.error('Redirect sign-in error:', err);
+      pendingRedirectError = err;
+      if (onRedirectError) {
+        onRedirectError(err);
+      }
+    });
+
   return onAuthStateChanged(auth, async (user: User | null) => {
     if (user) {
       if (onAuthSuccess) onAuthSuccess(user, cachedAccessToken);
@@ -102,9 +141,18 @@ export const initAuth = (
 
 // Sign in with Google
 export const signInWithGoogle = async (): Promise<{
-  user: User;
+  user: User | null;
   accessToken: string | null;
+  redirected?: boolean;
 }> => {
+  if (isEmbeddedInAppBrowser()) {
+    const err = new Error('Google sign-in is blocked in embedded app browsers') as Error & {
+      code?: string;
+    };
+    err.code = 'stellaway/embedded-browser';
+    throw err;
+  }
+
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, googleProvider);
@@ -117,6 +165,21 @@ export const signInWithGoogle = async (): Promise<{
 
     return { user: result.user, accessToken };
   } catch (error: any) {
+    const code = error?.code || '';
+    const shouldFallbackToRedirect =
+      !isAiStudioEnvironment() &&
+      (code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment' ||
+        code === 'auth/web-storage-unsupported' ||
+        (isPwaShortcutLaunch() &&
+          (code === 'auth/cancelled-popup-request' ||
+            code === 'auth/internal-error')));
+
+    if (shouldFallbackToRedirect) {
+      await signInWithRedirect(auth, googleProvider);
+      return { user: null, accessToken: null, redirected: true };
+    }
+
     console.error('Sign in error:', error);
     throw error;
   } finally {

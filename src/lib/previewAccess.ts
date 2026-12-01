@@ -3,6 +3,34 @@ const LEGACY_ACCESS_COOKIE_NAME = 'stellaway_access_v1';
 const INSTALLED_STORAGE_KEY = 'stellaway_app_installed';
 const INSTALLED_COOKIE_NAME = 'stellaway_installed_v1';
 
+function safeGetStorage(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeSetStorage(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
+function safeRemoveStorage(key: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
 interface AccessCookiePayload {
   planId?: string;
   subscribed?: boolean;
@@ -24,6 +52,112 @@ function isLegacyUnverifiedAccess(transactionId?: string | null, provider?: stri
     return true;
   }
   return false;
+}
+
+function isKnownVerifiedTxPrefix(transactionId?: string | null): boolean {
+  const tx = (transactionId || '').trim();
+  return (
+    tx.startsWith('cs_') ||
+    tx.startsWith('sub_') ||
+    tx.startsWith('pi_') ||
+    tx.startsWith('trial_') ||
+    tx.startsWith('I-')
+  );
+}
+
+const ACCESS_IDB_NAME = 'stellaway_access_backup_db';
+const ACCESS_IDB_STORE = 'access_state';
+const ACCESS_IDB_KEY = 'current_access_v2';
+
+function openAccessBackupDb(): Promise<IDBDatabase | null> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const req = window.indexedDB.open(ACCESS_IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(ACCESS_IDB_STORE)) {
+          db.createObjectStore(ACCESS_IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function saveAccessBackupToIndexedDb(payload: AccessCookiePayload): Promise<void> {
+  try {
+    const db = await openAccessBackupDb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(ACCESS_IDB_STORE, 'readwrite');
+      tx.objectStore(ACCESS_IDB_STORE).put(payload, ACCESS_IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB errors
+  }
+}
+
+async function clearAccessBackupInIndexedDb(): Promise<void> {
+  try {
+    const db = await openAccessBackupDb();
+    if (!db) return;
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(ACCESS_IDB_STORE, 'readwrite');
+      tx.objectStore(ACCESS_IDB_STORE).delete(ACCESS_IDB_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+    db.close();
+  } catch {
+    // Ignore IndexedDB errors
+  }
+}
+
+export async function restoreAccessFromIndexedDb(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (safeGetStorage('stellaway_subscription_status') === 'cancelled') return false;
+  if (hasRegisteredAccess()) return true;
+
+  try {
+    const db = await openAccessBackupDb();
+    if (!db) return false;
+    const saved = await new Promise<AccessCookiePayload | null>((resolve) => {
+      const tx = db.transaction(ACCESS_IDB_STORE, 'readonly');
+      const req = tx.objectStore(ACCESS_IDB_STORE).get(ACCESS_IDB_KEY);
+      req.onsuccess = () => resolve((req.result as AccessCookiePayload) || null);
+      req.onerror = () => resolve(null);
+    });
+    db.close();
+
+    if (!saved || saved.verified !== true) return false;
+    if (isLegacyUnverifiedAccess(saved.transactionId, saved.provider)) return false;
+
+    const isTrialPlan = saved.planId === 'free2days' || saved.planId === 'trial_48h';
+    const trialValid = Boolean(saved.trialExpiresAt && saved.trialExpiresAt > Date.now());
+    if (isTrialPlan && !trialValid) return false;
+    if (!saved.subscribed && !trialValid) return false;
+
+    persistAppAccess({
+      planId: saved.planId || 'anual',
+      email: saved.email,
+      name: saved.name,
+      trialExpiresAt: saved.trialExpiresAt,
+      provider: saved.provider,
+      transactionId: saved.transactionId,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function readAccessCookie(): AccessCookiePayload | null {
@@ -80,11 +214,7 @@ export function isPwaShortcutLaunch(): boolean {
 
 export function markAppInstalled(): void {
   if (typeof window === 'undefined') return;
-  try {
-    localStorage.setItem(INSTALLED_STORAGE_KEY, 'true');
-  } catch {
-    // Ignore storage errors
-  }
+  safeSetStorage(INSTALLED_STORAGE_KEY, 'true');
   try {
     const maxAge = 60 * 60 * 24 * 365;
     const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
@@ -100,23 +230,15 @@ export function isAppInstalledOnDevice(): boolean {
     markAppInstalled();
     return true;
   }
-  try {
-    if (localStorage.getItem(INSTALLED_STORAGE_KEY) === 'true') {
-      return true;
-    }
-  } catch {
-    // Ignore storage errors
+  if (safeGetStorage(INSTALLED_STORAGE_KEY) === 'true') {
+    return true;
   }
   if (typeof document !== 'undefined') {
     const hasCookie = document.cookie
       .split('; ')
       .some((row) => row === `${INSTALLED_COOKIE_NAME}=1`);
     if (hasCookie) {
-      try {
-        localStorage.setItem(INSTALLED_STORAGE_KEY, 'true');
-      } catch {
-        // Ignore
-      }
+      safeSetStorage(INSTALLED_STORAGE_KEY, 'true');
       return true;
     }
   }
@@ -130,38 +252,63 @@ export function shouldSkipLanding(): boolean {
   return isPwaShortcutLaunch() || hasRegisteredAccess();
 }
 
+export function getRememberedUserEmail(): string | null {
+  if (typeof window === 'undefined') return null;
+  const candidates = [
+    safeGetStorage('stellaway_user_email'),
+    safeGetStorage('stellaway_customer_email'),
+    safeGetStorage('stellaway_trial_email'),
+    safeGetStorage('stellaway_pending_checkout_email'),
+  ];
+  for (const raw of candidates) {
+    const clean = (raw || '').trim().toLowerCase();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+      return clean;
+    }
+  }
+  const cookieData = readAccessCookie();
+  const cookieEmail = (cookieData?.email || '').trim().toLowerCase();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cookieEmail)) {
+    return cookieEmail;
+  }
+  return null;
+}
+
 function clearUnverifiedLegacyStorage(): void {
   if (typeof window === 'undefined') return;
-  try {
-    const tx = localStorage.getItem('stellaway_transaction_id');
-    const prov = localStorage.getItem('stellaway_payment_provider');
-    const ver = localStorage.getItem('stellaway_access_version');
-    const hasLocalSub = localStorage.getItem('stellaway_subscription_active') === 'true';
-    const hasLocalTrial = Boolean(localStorage.getItem('stellaway_trial_expires'));
+  const tx = safeGetStorage('stellaway_transaction_id');
+  const prov = safeGetStorage('stellaway_payment_provider');
+  const ver = safeGetStorage('stellaway_access_version');
+  const hasLocalSub = safeGetStorage('stellaway_subscription_active') === 'true';
+  const hasLocalTrial = Boolean(safeGetStorage('stellaway_trial_expires'));
 
-    if ((hasLocalSub || hasLocalTrial) && (ver !== 'v2' || isLegacyUnverifiedAccess(tx, prov))) {
-      localStorage.removeItem('stellaway_subscription_active');
-      localStorage.removeItem('stellaway_trial_phone');
-      localStorage.removeItem('stellaway_trial_email');
-      localStorage.removeItem('stellaway_trial_expires');
-      localStorage.removeItem('stellaway_active_plan');
-      localStorage.removeItem('stellaway_payment_provider');
-      localStorage.removeItem('stellaway_transaction_id');
-      localStorage.removeItem('stellaway_access_version');
-      deleteAccessCookie();
-    }
-  } catch {
-    // Ignore
+  if (!hasLocalSub && !hasLocalTrial) return;
+
+  // Automatically upgrade genuine Stripe/PayPal/Trial transactions from pre-v2 releases
+  if (ver !== 'v2' && isKnownVerifiedTxPrefix(tx)) {
+    safeSetStorage('stellaway_access_version', 'v2');
+    return;
+  }
+
+  if (ver !== 'v2' || isLegacyUnverifiedAccess(tx, prov)) {
+    safeRemoveStorage('stellaway_subscription_active');
+    safeRemoveStorage('stellaway_trial_phone');
+    safeRemoveStorage('stellaway_trial_expires');
+    safeRemoveStorage('stellaway_active_plan');
+    safeRemoveStorage('stellaway_payment_provider');
+    safeRemoveStorage('stellaway_transaction_id');
+    safeRemoveStorage('stellaway_access_version');
+    deleteAccessCookie();
   }
 }
 
 function hydrateAccessFromCookie(): void {
   if (typeof window === 'undefined') return;
   clearUnverifiedLegacyStorage();
-  if (localStorage.getItem('stellaway_subscription_status') === 'cancelled') return;
+  if (safeGetStorage('stellaway_subscription_status') === 'cancelled') return;
 
-  const hasLocalSub = localStorage.getItem('stellaway_subscription_active') === 'true';
-  const hasLocalTrial = Boolean(localStorage.getItem('stellaway_trial_expires'));
+  const hasLocalSub = safeGetStorage('stellaway_subscription_active') === 'true';
+  const hasLocalTrial = Boolean(safeGetStorage('stellaway_trial_expires'));
   if (hasLocalSub || hasLocalTrial) return;
 
   const cookieData = readAccessCookie();
@@ -177,30 +324,30 @@ function hydrateAccessFromCookie(): void {
   if (isTrialPlan && !trialValid) return;
   if (!cookieData.subscribed && !trialValid) return;
 
-  localStorage.setItem('stellaway_access_version', 'v2');
+  safeSetStorage('stellaway_access_version', 'v2');
   if (cookieData.planId) {
-    localStorage.setItem('stellaway_active_plan', cookieData.planId);
+    safeSetStorage('stellaway_active_plan', cookieData.planId);
   }
   if (cookieData.subscribed && !isTrialPlan) {
-    localStorage.setItem('stellaway_subscription_active', 'true');
+    safeSetStorage('stellaway_subscription_active', 'true');
   }
   if (cookieData.trialExpiresAt) {
-    localStorage.setItem('stellaway_trial_expires', String(cookieData.trialExpiresAt));
+    safeSetStorage('stellaway_trial_expires', String(cookieData.trialExpiresAt));
   }
   if (cookieData.email) {
-    localStorage.setItem('stellaway_user_email', cookieData.email);
+    safeSetStorage('stellaway_user_email', cookieData.email);
     if (isTrialPlan) {
-      localStorage.setItem('stellaway_trial_email', cookieData.email);
+      safeSetStorage('stellaway_trial_email', cookieData.email);
     }
   }
   if (cookieData.name) {
-    localStorage.setItem('stellaway_user_name', cookieData.name);
+    safeSetStorage('stellaway_user_name', cookieData.name);
   }
   if (cookieData.provider) {
-    localStorage.setItem('stellaway_payment_provider', cookieData.provider);
+    safeSetStorage('stellaway_payment_provider', cookieData.provider);
   }
   if (cookieData.transactionId) {
-    localStorage.setItem('stellaway_transaction_id', cookieData.transactionId);
+    safeSetStorage('stellaway_transaction_id', cookieData.transactionId);
   }
 }
 
@@ -296,9 +443,9 @@ export function hasRegisteredAccess(): boolean {
   if (typeof window === 'undefined') return false;
   hydrateAccessFromCookie();
 
-  const activePlan = localStorage.getItem('stellaway_active_plan');
-  const isSubscribed = localStorage.getItem('stellaway_subscription_active') === 'true';
-  const savedExpires = localStorage.getItem('stellaway_trial_expires');
+  const activePlan = safeGetStorage('stellaway_active_plan');
+  const isSubscribed = safeGetStorage('stellaway_subscription_active') === 'true';
+  const savedExpires = safeGetStorage('stellaway_trial_expires');
   const isTrialValid = Boolean(savedExpires && Number(savedExpires) > Date.now());
 
   if (activePlan === 'free2days' || activePlan === 'trial_48h') {
@@ -329,29 +476,29 @@ export function persistAppAccess(params: {
     ? params.trialExpiresAt || Date.now() + 48 * 3600 * 1000
     : params.trialExpiresAt;
 
-  localStorage.removeItem('stellaway_subscription_status');
-  localStorage.setItem('stellaway_access_version', 'v2');
-  localStorage.setItem('stellaway_active_plan', cleanPlan);
+  safeRemoveStorage('stellaway_subscription_status');
+  safeSetStorage('stellaway_access_version', 'v2');
+  safeSetStorage('stellaway_active_plan', cleanPlan);
 
   if (isTrialPlan) {
-    localStorage.setItem('stellaway_trial_expires', String(expiresAt));
-    localStorage.removeItem('stellaway_subscription_active');
-    localStorage.setItem('stellaway_device_trial_used', 'true');
+    safeSetStorage('stellaway_trial_expires', String(expiresAt));
+    safeRemoveStorage('stellaway_subscription_active');
+    safeSetStorage('stellaway_device_trial_used', 'true');
   } else {
-    localStorage.setItem('stellaway_subscription_active', 'true');
+    safeSetStorage('stellaway_subscription_active', 'true');
   }
 
   if (params.email) {
     const cleanEmail = params.email.trim().toLowerCase();
-    localStorage.setItem('stellaway_user_email', cleanEmail);
-    localStorage.setItem('stellaway_customer_email', cleanEmail);
+    safeSetStorage('stellaway_user_email', cleanEmail);
+    safeSetStorage('stellaway_customer_email', cleanEmail);
     if (isTrialPlan) {
-      localStorage.setItem('stellaway_trial_email', cleanEmail);
+      safeSetStorage('stellaway_trial_email', cleanEmail);
       try {
-        const usedEmails = JSON.parse(localStorage.getItem('stellaway_used_trial_emails') || '[]');
+        const usedEmails = JSON.parse(safeGetStorage('stellaway_used_trial_emails') || '[]');
         if (Array.isArray(usedEmails) && !usedEmails.includes(cleanEmail)) {
           usedEmails.push(cleanEmail);
-          localStorage.setItem('stellaway_used_trial_emails', JSON.stringify(usedEmails));
+          safeSetStorage('stellaway_used_trial_emails', JSON.stringify(usedEmails));
         }
       } catch {
         // Ignore JSON parse errors
@@ -360,16 +507,16 @@ export function persistAppAccess(params: {
   }
 
   if (params.name) {
-    localStorage.setItem('stellaway_user_name', params.name.trim());
+    safeSetStorage('stellaway_user_name', params.name.trim());
   }
   if (params.provider) {
-    localStorage.setItem('stellaway_payment_provider', params.provider);
+    safeSetStorage('stellaway_payment_provider', params.provider);
   }
   if (params.transactionId) {
-    localStorage.setItem('stellaway_transaction_id', params.transactionId);
+    safeSetStorage('stellaway_transaction_id', params.transactionId);
   }
 
-  writeAccessCookie({
+  const cookiePayload: AccessCookiePayload = {
     planId: cleanPlan,
     subscribed: !isTrialPlan,
     trialExpiresAt: expiresAt,
@@ -378,21 +525,25 @@ export function persistAppAccess(params: {
     provider: params.provider,
     transactionId: params.transactionId,
     verified: true,
-  });
+  };
+
+  writeAccessCookie(cookiePayload);
+  void saveAccessBackupToIndexedDb(cookiePayload);
 
   window.dispatchEvent(new CustomEvent('stellaway-access-updated'));
 }
 
 export function clearPersistedAppAccess(): void {
   if (typeof window === 'undefined') return;
-  localStorage.removeItem('stellaway_subscription_active');
-  localStorage.removeItem('stellaway_trial_phone');
-  localStorage.removeItem('stellaway_trial_email');
-  localStorage.removeItem('stellaway_trial_expires');
-  localStorage.removeItem('stellaway_active_plan');
-  localStorage.removeItem('stellaway_payment_provider');
-  localStorage.removeItem('stellaway_transaction_id');
-  localStorage.removeItem('stellaway_access_version');
+  safeRemoveStorage('stellaway_subscription_active');
+  safeRemoveStorage('stellaway_trial_phone');
+  safeRemoveStorage('stellaway_trial_email');
+  safeRemoveStorage('stellaway_trial_expires');
+  safeRemoveStorage('stellaway_active_plan');
+  safeRemoveStorage('stellaway_payment_provider');
+  safeRemoveStorage('stellaway_transaction_id');
+  safeRemoveStorage('stellaway_access_version');
   deleteAccessCookie();
+  void clearAccessBackupInIndexedDb();
   window.dispatchEvent(new CustomEvent('stellaway-access-updated'));
 }

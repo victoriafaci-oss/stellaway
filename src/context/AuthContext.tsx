@@ -2,7 +2,6 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import { doc, getDoc, setDoc, collection, onSnapshot, query } from 'firebase/firestore';
 import {
-  auth,
   db,
   initAuth,
   signInWithGoogle,
@@ -16,6 +15,36 @@ import { createGoogleCalendarEvent, CalendarEventPayload } from '../lib/calendar
 import { ObservationLog, StarlightSpot } from '../types';
 import { hasRegisteredAccess, persistAppAccess } from '../lib/previewAccess';
 
+function safeStorageGet(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function verifyEmailAccessFromServer(email: string): Promise<{
+  hasAccess: boolean;
+  planId?: string;
+  customerEmail?: string;
+  subscriptionId?: string;
+  provider?: string;
+  trialExpiresAt?: number;
+} | null> {
+  try {
+    const res = await fetch('/api/verify-existing-access', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: email.trim().toLowerCase() }),
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    return data && typeof data === 'object' ? data : null;
+  } catch {
+    return null;
+  }
+}
+
 export interface UserProfileData {
   subscriptionPlan?: string;
   trialPhone?: string;
@@ -23,13 +52,23 @@ export interface UserProfileData {
   trialExpiresAt?: number;
   accessActive?: boolean;
   paymentProvider?: string;
+  updatedAt?: string;
+}
+
+export interface SignInResult {
+  user: User | null;
+  accessToken: string | null;
+  redirected?: boolean;
+  recoveredAccess?: boolean;
 }
 
 interface AuthContextType {
   user: User | null;
   accessToken: string | null;
   loading: boolean;
-  signIn: () => Promise<void>;
+  authErrorCode: string | null;
+  clearAuthError: () => void;
+  signIn: () => Promise<SignInResult>;
   logout: () => Promise<void>;
   syncEventToCalendar: (
     payload: CalendarEventPayload
@@ -48,6 +87,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(getAccessToken());
   const [loading, setLoading] = useState(true);
+  const [authErrorCode, setAuthErrorCode] = useState<string | null>(null);
   const [userLogs, setUserLogs] = useState<ObservationLog[]>([]);
   const [userSpots, setUserSpots] = useState<StarlightSpot[]>([]);
   const [userProfileData, setUserProfileData] = useState<UserProfileData | null>(null);
@@ -61,6 +101,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const unsubscribe = initAuth(
       (currentUser, token) => {
+        setAuthErrorCode(null);
         setUser(currentUser);
         setAccessToken(token || getAccessToken());
         setLoading(false);
@@ -68,6 +109,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       () => {
         setUser(null);
         setAccessToken(null);
+        setLoading(false);
+      },
+      (redirectErr) => {
+        setAuthErrorCode(redirectErr?.code || 'auth/redirect-failed');
         setLoading(false);
       }
     );
@@ -84,8 +129,44 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
-    // User profile sync
+    let stripeSyncAttempted = false;
     const userDocRef = doc(db, 'users', user.uid);
+
+    const tryAutoRecoverStripeForGoogleUser = async (currentSubPlan?: string) => {
+      if (stripeSyncAttempted || hasRegisteredAccess() || currentSubPlan === 'cancelled' || !user.email) {
+        return;
+      }
+      stripeSyncAttempted = true;
+      const stripeData = await verifyEmailAccessFromServer(user.email);
+      if (stripeData?.hasAccess) {
+        const planId = stripeData.planId || 'anual';
+        persistAppAccess({
+          planId,
+          email: stripeData.customerEmail || user.email,
+          name: user.displayName || undefined,
+          trialExpiresAt: stripeData.trialExpiresAt,
+          provider: stripeData.provider || 'Stripe Payments',
+          transactionId: stripeData.subscriptionId,
+        });
+        setDoc(
+          userDocRef,
+          {
+            userId: user.uid,
+            email: user.email,
+            displayName: user.displayName || 'Socio StellaWay',
+            subscriptionPlan: planId,
+            accessActive: true,
+            trialEmail: stripeData.customerEmail || user.email,
+            ...(stripeData.trialExpiresAt ? { trialExpiresAt: stripeData.trialExpiresAt } : {}),
+            paymentProvider: stripeData.provider || 'Stripe Payments',
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+    };
+
+    // User profile sync
     const unsubUser = onSnapshot(
       userDocRef,
       (docSnap) => {
@@ -113,10 +194,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             });
           } else if (hasRegisteredAccess() && !cloudAccessValid && data.subscriptionPlan !== 'cancelled') {
             // Backfill existing local access to Firestore profile for cross-reinstall recovery
-            const localPlan = localStorage.getItem('stellaway_active_plan') || 'anual';
-            const localExpiry = localStorage.getItem('stellaway_trial_expires');
-            const localEmail = localStorage.getItem('stellaway_trial_email') || localStorage.getItem('stellaway_user_email') || user.email || '';
-            const localProvider = localStorage.getItem('stellaway_payment_provider') || 'StellaWay';
+            const localPlan = safeStorageGet('stellaway_active_plan') || 'anual';
+            const localExpiry = safeStorageGet('stellaway_trial_expires');
+            const localEmail =
+              safeStorageGet('stellaway_trial_email') ||
+              safeStorageGet('stellaway_user_email') ||
+              user.email ||
+              '';
+            const localProvider = safeStorageGet('stellaway_payment_provider') || 'StellaWay';
             setDoc(
               userDocRef,
               {
@@ -129,15 +214,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               },
               { merge: true }
             ).catch((err) =>
-              handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`)
+              console.error('Firestore profile backfill warning:', err)
             );
+          } else if (!cloudAccessValid && !hasRegisteredAccess()) {
+            void tryAutoRecoverStripeForGoogleUser(data.subscriptionPlan);
           }
         } else {
           const localActive = hasRegisteredAccess();
-          const localPlan = localStorage.getItem('stellaway_active_plan') || undefined;
-          const localExpiry = localStorage.getItem('stellaway_trial_expires');
-          const localEmail = localStorage.getItem('stellaway_trial_email') || localStorage.getItem('stellaway_user_email') || user.email || '';
-          const localProvider = localStorage.getItem('stellaway_payment_provider') || undefined;
+          const localPlan = safeStorageGet('stellaway_active_plan') || undefined;
+          const localExpiry = safeStorageGet('stellaway_trial_expires');
+          const localEmail =
+            safeStorageGet('stellaway_trial_email') ||
+            safeStorageGet('stellaway_user_email') ||
+            user.email ||
+            '';
+          const localProvider = safeStorageGet('stellaway_payment_provider') || undefined;
 
           // Initialize user doc (carrying over local subscription/trial if already active)
           setDoc(
@@ -160,12 +251,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             },
             { merge: true }
           ).catch((err) =>
-            handleFirestoreError(err, OperationType.WRITE, `users/${user.uid}`)
+            console.error('Firestore profile init warning:', err)
           );
+
+          if (!localActive) {
+            void tryAutoRecoverStripeForGoogleUser();
+          }
         }
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, `users/${user.uid}`);
+        console.error('Firestore user snapshot error:', error);
       }
     );
 
@@ -181,7 +276,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUserLogs(fetchedLogs);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, `users/${user.uid}/journal`);
+        console.error('Firestore journal snapshot error:', error);
       }
     );
 
@@ -197,7 +292,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUserSpots(fetchedSpots);
       },
       (error) => {
-        handleFirestoreError(error, OperationType.GET, `users/${user.uid}/spots`);
+        console.error('Firestore spots snapshot error:', error);
       }
     );
 
@@ -208,10 +303,86 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [user]);
 
-  const signIn = async () => {
+  const signIn = async (): Promise<SignInResult> => {
+    setAuthErrorCode(null);
     const res = await signInWithGoogle();
+    if (res.redirected || !res.user) {
+      return { user: null, accessToken: null, redirected: true, recoveredAccess: false };
+    }
+
     setUser(res.user);
     setAccessToken(res.accessToken);
+
+    let recoveredAccess = hasRegisteredAccess();
+
+    try {
+      const userDocRef = doc(db, 'users', res.user.uid);
+      const snap = await getDoc(userDocRef);
+      if (snap.exists()) {
+        const data = snap.data() as UserProfileData;
+        const plan = data.subscriptionPlan;
+        const isTrialPlan = plan === 'free2days' || plan === 'trial_48h';
+        const trialValid = Boolean(data.trialExpiresAt && Number(data.trialExpiresAt) > Date.now());
+        const cloudAccessValid =
+          data.accessActive !== false &&
+          Boolean(
+            (plan && plan !== 'cancelled' && (!isTrialPlan || trialValid)) ||
+              (data.accessActive === true && (!isTrialPlan || trialValid))
+          );
+
+        if (cloudAccessValid) {
+          persistAppAccess({
+            planId: plan || 'anual',
+            email: data.trialEmail || res.user.email || undefined,
+            name: res.user.displayName || undefined,
+            trialExpiresAt: data.trialExpiresAt,
+            provider: data.paymentProvider || 'Firebase Sync',
+          });
+          recoveredAccess = true;
+        }
+      }
+    } catch {
+      // Non-fatal Firestore read error; proceed to Stripe check
+    }
+
+    if (!recoveredAccess && res.user.email) {
+      const stripeData = await verifyEmailAccessFromServer(res.user.email);
+      if (stripeData?.hasAccess) {
+        const planId = stripeData.planId || 'anual';
+        persistAppAccess({
+          planId,
+          email: stripeData.customerEmail || res.user.email,
+          name: res.user.displayName || undefined,
+          trialExpiresAt: stripeData.trialExpiresAt,
+          provider: stripeData.provider || 'Stripe Payments',
+          transactionId: stripeData.subscriptionId,
+        });
+        recoveredAccess = true;
+
+        setDoc(
+          doc(db, 'users', res.user.uid),
+          {
+            userId: res.user.uid,
+            email: res.user.email,
+            displayName: res.user.displayName || 'Socio StellaWay',
+            subscriptionPlan: planId,
+            accessActive: true,
+            trialEmail: stripeData.customerEmail || res.user.email,
+            ...(stripeData.trialExpiresAt ? { trialExpiresAt: stripeData.trialExpiresAt } : {}),
+            paymentProvider: stripeData.provider || 'Stripe Payments',
+            updatedAt: new Date().toISOString(),
+          },
+          { merge: true }
+        ).catch(() => {});
+      }
+    }
+
+    return {
+      user: res.user,
+      accessToken: res.accessToken,
+      redirected: false,
+      recoveredAccess,
+    };
   };
 
   const logout = async () => {
@@ -312,6 +483,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         accessToken,
         loading,
+        authErrorCode,
+        clearAuthError: () => setAuthErrorCode(null),
         signIn,
         logout,
         syncEventToCalendar,

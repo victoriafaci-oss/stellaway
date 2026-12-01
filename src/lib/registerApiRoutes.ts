@@ -523,81 +523,225 @@ export function registerApiRoutes(app: Express) {
     }
   });
 
-  // Verify Existing Access by Email (Stripe Customers & Subscriptions)
+  // Verify Existing Access by Email (Stripe Customers, Subscriptions & Payment Link Checkout Sessions)
   app.post("/api/verify-existing-access", async (req, res) => {
     const lang = normalizeLanguage(req.body?.language);
     try {
-      const cleanEmail = String(req.body?.email || "").trim().toLowerCase();
+      const rawEmail = String(req.body?.email || "").trim();
+      const cleanEmail = rawEmail.toLowerCase();
       const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
       if (!isValidEmail) {
         return res.status(400).json({ success: false, hasAccess: false, error: "Invalid email" });
       }
 
       const stripeSecret = process.env.STRIPE_SECRET_KEY;
+      const nowMs = Date.now();
+
+      const resolvePlanFromPriceOrSession = (priceId: string, interval: string, amountTotal?: number | null, metaPlan?: string) => {
+        if (metaPlan === "free2days" || priceId === "price_1U1PIWQ89S9ikvKueNnPq4yI" || amountTotal === 0) {
+          return "free2days";
+        }
+        if (metaPlan === "mensual" || priceId === "price_1U1nTbQ89S9ikvKuVViJ2ajL" || interval === "month" || amountTotal === 399) {
+          return "mensual";
+        }
+        return "anual";
+      };
+
+      const evaluateCheckoutSession = async (s: any): Promise<Record<string, any> | null> => {
+        if (!s || s.status !== "complete") return null;
+        const isPaid = s.payment_status === "paid" || s.payment_status === "no_payment_required";
+        if (!isPaid) return null;
+
+        const sessionEmail = String(s.customer_details?.email || s.customer_email || cleanEmail).trim().toLowerCase();
+        const metaPlan = typeof s.metadata?.planId === "string" ? s.metadata.planId : "";
+        const firstPrice = s.line_items?.data?.[0]?.price;
+        const firstPriceId = firstPrice?.id || "";
+        const interval = firstPrice?.recurring?.interval || "";
+
+        if (typeof s.subscription === "string" && s.subscription.startsWith("sub_")) {
+          try {
+            const subRes = await fetch(
+              `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(s.subscription)}`,
+              {
+                headers: { Authorization: `Bearer ${stripeSecret}` },
+                signal: AbortSignal.timeout(8000),
+              }
+            );
+            const subObj = (await subRes.json()) as any;
+            if (subObj && (subObj.status === "active" || subObj.status === "trialing")) {
+              const subPriceId = subObj.items?.data?.[0]?.price?.id || firstPriceId;
+              const subInterval = subObj.items?.data?.[0]?.price?.recurring?.interval || interval;
+              return {
+                success: true,
+                hasAccess: true,
+                stripeConfigured: true,
+                planId: resolvePlanFromPriceOrSession(subPriceId, subInterval, s.amount_total, metaPlan),
+                customerEmail: sessionEmail,
+                subscriptionId: subObj.id,
+                provider: "Stripe Payments",
+                language: lang,
+              };
+            }
+          } catch {
+            // Continue evaluating non-subscription pass
+          }
+          return null;
+        }
+
+        const resolvedPlan = resolvePlanFromPriceOrSession(firstPriceId, interval, s.amount_total, metaPlan);
+        if (resolvedPlan === "free2days") {
+          if (typeof s.created === "number" && nowMs - s.created * 1000 < 48 * 3600 * 1000) {
+            return {
+              success: true,
+              hasAccess: true,
+              stripeConfigured: true,
+              planId: "free2days",
+              customerEmail: sessionEmail,
+              subscriptionId: s.id,
+              trialExpiresAt: s.created * 1000 + 48 * 3600 * 1000,
+              provider: "Stripe Payments",
+              language: lang,
+            };
+          }
+          return null;
+        }
+
+        if (s.mode === "payment" && s.payment_status === "paid" && typeof s.created === "number") {
+          const maxAgeMs = resolvedPlan === "mensual" ? 32 * 24 * 3600 * 1000 : 366 * 24 * 3600 * 1000;
+          if (nowMs - s.created * 1000 < maxAgeMs) {
+            return {
+              success: true,
+              hasAccess: true,
+              stripeConfigured: true,
+              planId: resolvedPlan,
+              customerEmail: sessionEmail,
+              subscriptionId: s.id,
+              provider: "Stripe Payments",
+              language: lang,
+            };
+          }
+        }
+
+        return null;
+      };
+
       if (stripeSecret) {
         try {
-          const custRes = await fetch(
-            `https://api.stripe.com/v1/customers?email=${encodeURIComponent(cleanEmail)}&limit=5`,
-            { headers: { Authorization: `Bearer ${stripeSecret}` } }
-          );
-          const custData = (await custRes.json()) as any;
-          if (custData && Array.isArray(custData.data)) {
-            for (const cust of custData.data) {
-              const subRes = await fetch(
-                `https://api.stripe.com/v1/subscriptions?customer=${cust.id}&limit=10`,
-                { headers: { Authorization: `Bearer ${stripeSecret}` } }
-              );
-              const subData = (await subRes.json()) as any;
-              if (subData && Array.isArray(subData.data)) {
-                const validSub = subData.data.find(
-                  (s: any) => s.status === "active" || s.status === "trialing"
-                );
-                if (validSub) {
-                  const priceId = validSub.items?.data?.[0]?.price?.id || "";
-                  const interval = validSub.items?.data?.[0]?.price?.recurring?.interval || "";
-                  let planId = "anual";
-                  if (priceId === "price_1U1nTbQ89S9ikvKuVViJ2ajL" || interval === "month") {
-                    planId = "mensual";
-                  }
-                  return res.json({
-                    success: true,
-                    hasAccess: true,
-                    planId,
-                    customerEmail: cleanEmail,
-                    subscriptionId: validSub.id,
-                    provider: "Stripe Payments",
-                    language: lang,
-                  });
+          const customerMap = new Map<string, any>();
+
+          const [custListRes, custSearchRes] = await Promise.all([
+            fetch(
+              `https://api.stripe.com/v1/customers?email=${encodeURIComponent(cleanEmail)}&limit=10`,
+              {
+                headers: { Authorization: `Bearer ${stripeSecret}` },
+                signal: AbortSignal.timeout(8000),
+              }
+            ).catch(() => null),
+            fetch(
+              `https://api.stripe.com/v1/customers/search?query=${encodeURIComponent(`email:'${cleanEmail}'`)}&limit=10`,
+              {
+                headers: { Authorization: `Bearer ${stripeSecret}` },
+                signal: AbortSignal.timeout(8000),
+              }
+            ).catch(() => null),
+          ]);
+
+          for (const resp of [custListRes, custSearchRes]) {
+            if (resp && resp.ok) {
+              const payload = (await resp.json().catch(() => null)) as any;
+              if (payload && Array.isArray(payload.data)) {
+                for (const c of payload.data) {
+                  if (c?.id) customerMap.set(c.id, c);
                 }
               }
+            }
+          }
 
-              // Also check completed 48h free trial Stripe Checkout sessions within the last 48 hours
-              const sessRes = await fetch(
-                `https://api.stripe.com/v1/checkout/sessions?customer=${cust.id}&limit=5`,
-                { headers: { Authorization: `Bearer ${stripeSecret}` } }
+          for (const cust of customerMap.values()) {
+            const subRes = await fetch(
+              `https://api.stripe.com/v1/subscriptions?customer=${encodeURIComponent(cust.id)}&limit=10`,
+              {
+                headers: { Authorization: `Bearer ${stripeSecret}` },
+                signal: AbortSignal.timeout(8000),
+              }
+            ).catch(() => null);
+            const subData = subRes && subRes.ok ? ((await subRes.json().catch(() => null)) as any) : null;
+            if (subData && Array.isArray(subData.data)) {
+              const validSub = subData.data.find(
+                (s: any) => s.status === "active" || s.status === "trialing"
               );
-              const sessData = (await sessRes.json()) as any;
-              if (sessData && Array.isArray(sessData.data)) {
-                const nowMs = Date.now();
-                const recentTrialSession = sessData.data.find(
-                  (s: any) =>
-                    s.status === "complete" &&
-                    (s.payment_status === "paid" || s.payment_status === "no_payment_required") &&
-                    s.amount_total === 0 &&
-                    typeof s.created === "number" &&
-                    nowMs - s.created * 1000 < 48 * 3600 * 1000
-                );
-                if (recentTrialSession) {
-                  return res.json({
-                    success: true,
-                    hasAccess: true,
-                    planId: "free2days",
-                    customerEmail: cleanEmail,
-                    subscriptionId: recentTrialSession.id,
-                    provider: "Stripe Payments",
-                    language: lang,
-                  });
+              if (validSub) {
+                const priceId = validSub.items?.data?.[0]?.price?.id || "";
+                const interval = validSub.items?.data?.[0]?.price?.recurring?.interval || "";
+                let planId = "anual";
+                if (priceId === "price_1U1nTbQ89S9ikvKuVViJ2ajL" || interval === "month") {
+                  planId = "mensual";
                 }
+                return res.json({
+                  success: true,
+                  hasAccess: true,
+                  stripeConfigured: true,
+                  planId,
+                  customerEmail: String(cust.email || cleanEmail).trim().toLowerCase(),
+                  subscriptionId: validSub.id,
+                  provider: "Stripe Payments",
+                  language: lang,
+                });
+              }
+            }
+
+            const sessRes = await fetch(
+              `https://api.stripe.com/v1/checkout/sessions?customer=${encodeURIComponent(cust.id)}&limit=10&expand[]=data.line_items`,
+              {
+                headers: { Authorization: `Bearer ${stripeSecret}` },
+                signal: AbortSignal.timeout(8000),
+              }
+            ).catch(() => null);
+            const sessData = sessRes && sessRes.ok ? ((await sessRes.json().catch(() => null)) as any) : null;
+            if (sessData && Array.isArray(sessData.data)) {
+              for (const s of sessData.data) {
+                const matched = await evaluateCheckoutSession(s);
+                if (matched) return res.json(matched);
+              }
+            }
+          }
+
+          // Check Checkout Sessions directly by customer_details[email] (covers guest Payment Links with customer: null)
+          const emailQueries = rawEmail && rawEmail !== cleanEmail ? [cleanEmail, rawEmail] : [cleanEmail];
+          for (const emailCandidate of emailQueries) {
+            const directSessRes = await fetch(
+              `https://api.stripe.com/v1/checkout/sessions?customer_details[email]=${encodeURIComponent(emailCandidate)}&limit=20&expand[]=data.line_items`,
+              {
+                headers: { Authorization: `Bearer ${stripeSecret}` },
+                signal: AbortSignal.timeout(8000),
+              }
+            ).catch(() => null);
+            const directSessData =
+              directSessRes && directSessRes.ok ? ((await directSessRes.json().catch(() => null)) as any) : null;
+            if (directSessData && Array.isArray(directSessData.data)) {
+              for (const s of directSessData.data) {
+                const matched = await evaluateCheckoutSession(s);
+                if (matched) return res.json(matched);
+              }
+            }
+          }
+
+          // Case-insensitive recent completed Checkout Sessions fallback (handles uppercase email entered at checkout)
+          const recentSessRes = await fetch(
+            `https://api.stripe.com/v1/checkout/sessions?limit=50&status=complete&expand[]=data.line_items`,
+            {
+              headers: { Authorization: `Bearer ${stripeSecret}` },
+              signal: AbortSignal.timeout(8000),
+            }
+          ).catch(() => null);
+          const recentSessData =
+            recentSessRes && recentSessRes.ok ? ((await recentSessRes.json().catch(() => null)) as any) : null;
+          if (recentSessData && Array.isArray(recentSessData.data)) {
+            for (const s of recentSessData.data) {
+              const sEmail = String(s.customer_details?.email || s.customer_email || "").trim().toLowerCase();
+              if (sEmail === cleanEmail) {
+                const matched = await evaluateCheckoutSession(s);
+                if (matched) return res.json(matched);
               }
             }
           }
@@ -609,6 +753,7 @@ export function registerApiRoutes(app: Express) {
       return res.json({
         success: true,
         hasAccess: false,
+        stripeConfigured: Boolean(stripeSecret),
         language: lang,
       });
     } catch {

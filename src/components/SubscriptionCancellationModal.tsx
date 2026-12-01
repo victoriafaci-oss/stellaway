@@ -33,15 +33,20 @@ export const SubscriptionCancellationModal: React.FC<SubscriptionCancellationMod
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<CancelReceipt | null>(null);
 
-  const detectedPlanId =
-    typeof window !== 'undefined' ? localStorage.getItem('stellaway_active_plan') || '' : '';
+  const safeGet = (key: string): string | null => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const detectedPlanId = safeGet('stellaway_active_plan') || '';
   const registeredEmail =
-    typeof window !== 'undefined'
-      ? localStorage.getItem('stellaway_user_email') ||
-        localStorage.getItem('stellaway_trial_email') ||
-        user?.email ||
-        ''
-      : '';
+    safeGet('stellaway_user_email') ||
+    safeGet('stellaway_trial_email') ||
+    user?.email ||
+    '';
 
   useEffect(() => {
     if (isOpen) {
@@ -65,7 +70,7 @@ export const SubscriptionCancellationModal: React.FC<SubscriptionCancellationMod
       case 'anual':
         return t('cancelPlanAnual');
       default:
-        return localStorage.getItem('stellaway_subscription_active') === 'true'
+        return safeGet('stellaway_subscription_active') === 'true'
           ? t('cancelPlanActive')
           : t('cancelFallbackPlan');
     }
@@ -79,8 +84,7 @@ export const SubscriptionCancellationModal: React.FC<SubscriptionCancellationMod
     setErrorMsg(null);
 
     const planLabel = getDetectedPlanDisplay();
-    const subscriptionId =
-      typeof window !== 'undefined' ? localStorage.getItem('stellaway_transaction_id') || '' : '';
+    const subscriptionId = safeGet('stellaway_transaction_id') || '';
 
     try {
       const res = await fetch('/api/cancel-subscription', {
@@ -101,7 +105,11 @@ export const SubscriptionCancellationModal: React.FC<SubscriptionCancellationMod
       }
 
       clearPersistedAppAccess();
-      localStorage.setItem('stellaway_subscription_status', 'cancelled');
+      try {
+        localStorage.setItem('stellaway_subscription_status', 'cancelled');
+      } catch {
+        // Ignore storage errors
+      }
       window.dispatchEvent(new CustomEvent('stellaway-subscription-cancelled'));
 
       if (user) {

@@ -848,6 +848,14 @@ export const TRANSLATIONS_EXTRA_FR: Record<string, string> = {
   weatherCheck7DaysHint: 'Consultez le tableau 7 jours ou Clear Outside pour repérer la prochaine éclaircie nocturne.',
   weatherFetchErr: 'Impossible de récupérer la météo en direct. Vérifiez votre connexion ou ouvrez un rapport hors-ligne.',
   weatherNoCityResults: 'Aucun lieu trouvé pour cette recherche. Essayez une autre ville ou des coordonnées exactes.',
+  welcomeRestoreGoogleRedirecting: 'Redirection vers Google pour vous connecter...',
+  welcomeRestoreGoogleConnectedNoPass: 'Compte Google connecté, mais aucun pass actif trouvé pour cet e-mail. Si vous avez payé avec un autre e-mail, saisissez-le ci-dessous dans « Récupérer l’accès ».',
+  welcomeRestoreGoogleUnauthorizedDomain: "Ce domaine n'est pas encore autorisé dans Firebase Auth. Ajoutez-le dans Firebase Console → Authentication → Authorized domains :",
+  welcomeRestoreGooglePopupBlocked: 'Votre navigateur a bloqué la fenêtre Google. Autorisez les pop-ups ou ouvrez StellaWay dans Safari / Chrome.',
+  welcomeRestoreGooglePopupClosed: 'La fenêtre Google a été fermée avant la fin de la connexion. Veuillez réessayer.',
+  welcomeRestoreGoogleEmbeddedBrowser: "Vous utilisez un navigateur intégré (WhatsApp/Instagram). Choisissez « Ouvrir dans Safari / Chrome » pour vous connecter avec Google.",
+  welcomeRestoreGoogleNetworkErr: 'Erreur réseau lors de la connexion à Google. Vérifiez votre connexion et réessayez.',
+  welcomeRestoreStripeUnconfigured: "La vérification par e-mail nécessite la variable STRIPE_SECRET_KEY sur le serveur (Vercel). Essayez « Se connecter avec Google » si vous avez lié votre compte.",
 };
 
 export const TRANSLATIONS_EXTRA_PT: Record<string, string> = {
@@ -1700,4 +1708,12 @@ export const TRANSLATIONS_EXTRA_PT: Record<string, string> = {
   weatherCheck7DaysHint: 'Consulte a tabela de 7 dias ou o Clear Outside para encontrar a próxima aberta noturna.',
   weatherFetchErr: 'Não foi possível obter a previsão em tempo real. Verifique a ligação ou abra um relatório offline.',
   weatherNoCityResults: 'Não foram encontrados resultados. Tente outro município ou introduza coordenadas exatas.',
+  welcomeRestoreGoogleRedirecting: 'A redirecionar para o Google para iniciar sessão...',
+  welcomeRestoreGoogleConnectedNoPass: 'Conta Google ligada, mas não encontrámos um passe ativo para esse e-mail. Se pagou com outro e-mail, introduza-o abaixo em «Recuperar Acesso».',
+  welcomeRestoreGoogleUnauthorizedDomain: 'Este domínio ainda não está autorizado no Firebase Auth. Adicione-o em Firebase Console → Authentication → Authorized domains:',
+  welcomeRestoreGooglePopupBlocked: 'O navegador bloqueou a janela do Google. Permita janelas pop-up ou abra a StellaWay no Safari / Chrome.',
+  welcomeRestoreGooglePopupClosed: 'A janela do Google foi fechada antes de concluir o início de sessão. Tente novamente.',
+  welcomeRestoreGoogleEmbeddedBrowser: 'Está num navegador interno de uma app (WhatsApp/Instagram). Selecione «Abrir no Safari / Chrome» para entrar com Google.',
+  welcomeRestoreGoogleNetworkErr: 'Erro de rede ao ligar ao Google. Verifique a sua ligação e tente novamente.',
+  welcomeRestoreStripeUnconfigured: 'A verificação automática por e-mail requer STRIPE_SECRET_KEY nas variáveis do servidor (Vercel). Se ligou a conta antes, tente «Entrar com Google».',
 };

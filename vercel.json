@@ -51,7 +51,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|assets/|images/|sw\\.js$|manifest\\.json$|version\\.json$|favicon\\.ico$|icon\\.svg$|apple-touch-icon\\.png$|pwa-.*\\.png$|privacidad\\.html$|terminos\\.html$).*)",
       "destination": "/index.html"
     }
   ]

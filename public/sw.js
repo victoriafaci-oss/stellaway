@@ -111,7 +111,9 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+        const contentType = networkResponse.headers.get('content-type') || '';
+        const isHtmlResponse = contentType.includes('text/html');
+        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic' && !isHtmlResponse) {
           const responseToCache = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
             cache.put(event.request, responseToCache);

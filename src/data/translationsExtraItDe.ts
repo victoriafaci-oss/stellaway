@@ -848,6 +848,14 @@ export const TRANSLATIONS_EXTRA_IT: Record<string, string> = {
   weatherCheck7DaysHint: 'Controlla la tabella a 7 giorni o Clear Outside per trovare la prossima schiarita notturna.',
   weatherFetchErr: 'Impossibile ottenere le previsioni meteo in tempo reale. Verifica la connessione o apri un report offline.',
   weatherNoCityResults: 'Nessuna località trovata. Prova un altro comune o inserisci coordinate esatte.',
+  welcomeRestoreGoogleRedirecting: 'Reindirizzamento a Google per accedere...',
+  welcomeRestoreGoogleConnectedNoPass: 'Account Google collegato, ma nessun pass attivo trovato per questa email. Se hai pagato con un altro indirizzo, inseriscilo sotto in «Recupera Accesso».',
+  welcomeRestoreGoogleUnauthorizedDomain: 'Questo dominio non è ancora autorizzato in Firebase Auth. Aggiungilo in Firebase Console → Authentication → Authorized domains:',
+  welcomeRestoreGooglePopupBlocked: 'Il browser ha bloccato la finestra Google. Consenti i popup o apri StellaWay in Safari / Chrome.',
+  welcomeRestoreGooglePopupClosed: "La finestra di accesso Google è stata chiusa prima del completamento. Riprova.",
+  welcomeRestoreGoogleEmbeddedBrowser: "Stai usando un browser integrato (WhatsApp/Instagram). Tocca «Apri in Safari / Chrome» per accedere con Google.",
+  welcomeRestoreGoogleNetworkErr: 'Errore di rete durante la connessione a Google. Controlla la connessione e riprova.',
+  welcomeRestoreStripeUnconfigured: 'La verifica automatica via email richiede STRIPE_SECRET_KEY nelle variabili del server (Vercel). Se avevi collegato l’account, prova «Accedi con Google».',
 };
 
 export const TRANSLATIONS_EXTRA_DE: Record<string, string> = {
@@ -1700,4 +1708,12 @@ export const TRANSLATIONS_EXTRA_DE: Record<string, string> = {
   weatherCheck7DaysHint: 'Prüfe die 7-Tage-Tabelle oder Clear Outside für das nächste klare Nachtfenster.',
   weatherFetchErr: 'Echtzeit-Wetter konnte nicht geladen werden. Prüfe deine Verbindung oder öffne einen Offline-Bericht.',
   weatherNoCityResults: 'Keine Orte gefunden. Versuche eine andere Stadt oder gib exakte Koordinaten ein.',
+  welcomeRestoreGoogleRedirecting: 'Weiterleitung zu Google zur Anmeldung...',
+  welcomeRestoreGoogleConnectedNoPass: 'Google-Konto verbunden, aber kein aktiver Pass für diese E-Mail gefunden. Falls du mit einer anderen E-Mail bezahlt hast, gib sie unten bei «Zugang wiederherstellen» ein.',
+  welcomeRestoreGoogleUnauthorizedDomain: 'Diese Domain ist in Firebase Auth noch nicht autorisiert. Füge sie in Firebase Console → Authentication → Authorized domains hinzu:',
+  welcomeRestoreGooglePopupBlocked: 'Dein Browser hat das Google-Fenster blockiert. Erlaube Pop-ups oder öffne StellaWay in Safari / Chrome.',
+  welcomeRestoreGooglePopupClosed: 'Das Google-Anmeldefenster wurde vor Abschluss geschlossen. Bitte versuche es erneut.',
+  welcomeRestoreGoogleEmbeddedBrowser: 'Du nutzt einen In-App-Browser (WhatsApp/Instagram). Tippe auf «In Safari / Chrome öffnen», um dich mit Google anzumelden.',
+  welcomeRestoreGoogleNetworkErr: 'Netzwerkfehler bei der Verbindung zu Google. Prüfe deine Verbindung und versuche es erneut.',
+  welcomeRestoreStripeUnconfigured: 'Die automatische E-Mail-Prüfung erfordert STRIPE_SECRET_KEY in den Server-Umgebungsvariablen (Vercel). Falls zuvor verknüpft, nutze «Mit Google anmelden».',
 };

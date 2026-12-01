@@ -16,6 +16,24 @@ interface WelcomePaywallViewProps {
   onTriggerInstall?: () => void;
 }
 
+function safeStorageGet(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   onEnterApp,
   onNavigateTab,
@@ -24,7 +42,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   onTriggerInstall,
 }) => {
   const { t, language } = useLanguage();
-  const { user, signIn, saveUserProfileData } = useAuth();
+  const { user, signIn, saveUserProfileData, authErrorCode, clearAuthError } = useAuth();
   const [selectedPlan, setSelectedPlan] = useState<'free2days' | 'mensual' | 'anual'>(selectedPlanDefault);
   const [showCancelModal, setShowCancelModal] = useState<boolean>(false);
   const [restoreEmail, setRestoreEmail] = useState('');
@@ -79,7 +97,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   } | null>(null);
 
   // Billing prefill fields for hosted Stripe Checkout
-  const [billingEmail, setBillingEmail] = useState(() => (typeof window !== 'undefined' ? localStorage.getItem('stellaway_user_email') || '' : ''));
+  const [billingEmail, setBillingEmail] = useState(() => safeStorageGet('stellaway_user_email') || '');
   const [cardHolder, setCardHolder] = useState('');
 
   // Check saved subscription, trial, or preview status
@@ -88,13 +106,53 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const hasAccess = hasAppAccess() || Boolean(paymentSuccessData);
   const showUnlockedVisual = v2Mode ? v2PreviewState === 'post_register' : hasAccess;
 
+  const getGoogleErrorMessage = (code?: string | null): string => {
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    switch (code) {
+      case 'auth/unauthorized-domain':
+        return `${t(
+          'welcomeRestoreGoogleUnauthorizedDomain',
+          'Este dominio aún no está autorizado en Firebase Auth. Añádelo en Firebase Console → Authentication → Settings → Authorized domains:'
+        )} ${currentHost}`;
+      case 'auth/popup-blocked':
+        return t(
+          'welcomeRestoreGooglePopupBlocked',
+          'Tu navegador bloqueó la ventana de Google. Permite las ventanas emergentes o abre StellaWay en Safari / Chrome.'
+        );
+      case 'auth/popup-closed-by-user':
+      case 'auth/cancelled-popup-request':
+        return t(
+          'welcomeRestoreGooglePopupClosed',
+          'Se cerró la ventana de acceso de Google antes de completar el inicio de sesión. Inténtalo de nuevo.'
+        );
+      case 'stellaway/embedded-browser':
+        return t(
+          'welcomeRestoreGoogleEmbeddedBrowser',
+          'Estás dentro del navegador interno de una app (WhatsApp/Instagram). Pulsa en los 3 puntos o Compartir y selecciona «Abrir en Safari / Chrome» para entrar con Google.'
+        );
+      case 'auth/network-request-failed':
+        return t(
+          'welcomeRestoreGoogleNetworkErr',
+          'Error de red al conectar con Google. Comprueba tu conexión e inténtalo de nuevo.'
+        );
+      default:
+        return t('welcomeRestoreGoogleErr', 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
+    }
+  };
+
+  useEffect(() => {
+    if (authErrorCode) {
+      setRestoreErrorMsg(getGoogleErrorMessage(authErrorCode));
+    }
+  }, [authErrorCode]);
+
   // Check saved trial on mount & listen for payment notices
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
     const savedTrialContact =
-      localStorage.getItem('stellaway_trial_email') || localStorage.getItem('stellaway_trial_phone');
-    const trialExpires = localStorage.getItem('stellaway_trial_expires');
+      safeStorageGet('stellaway_trial_email') || safeStorageGet('stellaway_trial_phone');
+    const trialExpires = safeStorageGet('stellaway_trial_expires');
     if (savedTrialContact && trialExpires && Number(trialExpires) > Date.now()) {
       setActiveTrialEmail(savedTrialContact);
       setEmailStep('verified');
@@ -183,8 +241,14 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       return;
     }
 
-    const usedEmails = JSON.parse(localStorage.getItem('stellaway_used_trial_emails') || '[]');
-    const deviceUsed = localStorage.getItem('stellaway_device_trial_used');
+    let usedEmails: string[] = [];
+    try {
+      const parsed = JSON.parse(safeStorageGet('stellaway_used_trial_emails') || '[]');
+      if (Array.isArray(parsed)) usedEmails = parsed;
+    } catch {
+      usedEmails = [];
+    }
+    const deviceUsed = safeStorageGet('stellaway_device_trial_used');
 
     if (usedEmails.includes(cleanEmail) || deviceUsed === 'true') {
       setTrialError(t('welcomeErrPhoneUsed', 'Este email o dispositivo ya utilizó la prueba gratuita de 48h. Selecciona el Plan Mensual o Anual.'));
@@ -193,8 +257,8 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
     setIsVerifyingEmail(true);
     try {
-      localStorage.setItem('stellaway_user_email', cleanEmail);
-      localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
+      safeStorageSet('stellaway_user_email', cleanEmail);
+      safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
 
       const res = await fetch('/api/verify-trial-email', {
         method: 'POST',
@@ -346,8 +410,8 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
           setIsProcessingPayment(false);
           return;
         }
-        localStorage.setItem('stellaway_user_email', cleanEmail);
-        localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
+        safeStorageSet('stellaway_user_email', cleanEmail);
+        safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
       }
 
       const res = await fetch('/api/create-stripe-checkout', {
@@ -394,8 +458,8 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
     try {
       const cleanEmail = billingEmail.trim().toLowerCase();
       if (cleanEmail) {
-        localStorage.setItem('stellaway_user_email', cleanEmail);
-        localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
+        safeStorageSet('stellaway_user_email', cleanEmail);
+        safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
       }
 
       const res = await fetch('/api/create-paypal-order', {
@@ -440,9 +504,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
     setIsRestoringAccess(true);
     try {
+      safeStorageSet('stellaway_user_email', cleanEmail);
+
       // Check if an active non-expired local trial matches this email
-      const savedTrialEmail = localStorage.getItem('stellaway_trial_email')?.toLowerCase();
-      const savedTrialExpires = Number(localStorage.getItem('stellaway_trial_expires') || '0');
+      const savedTrialEmail = safeStorageGet('stellaway_trial_email')?.toLowerCase();
+      const savedTrialExpires = Number(safeStorageGet('stellaway_trial_expires') || '0');
       if (savedTrialEmail === cleanEmail && savedTrialExpires > Date.now()) {
         persistAppAccess({
           planId: 'free2days',
@@ -461,13 +527,34 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       });
       const data = await res.json();
       if (res.ok && data?.hasAccess) {
+        const resolvedPlanId = data.planId || 'anual';
         persistAppAccess({
-          planId: data.planId || 'anual',
+          planId: resolvedPlanId,
           email: data.customerEmail || cleanEmail,
+          trialExpiresAt: data.trialExpiresAt,
           provider: data.provider || 'Stripe Payments',
           transactionId: data.subscriptionId,
         });
+        if (user) {
+          saveUserProfileData({
+            subscriptionPlan: resolvedPlanId,
+            accessActive: true,
+            trialEmail: data.customerEmail || cleanEmail,
+            ...(data.trialExpiresAt ? { trialExpiresAt: data.trialExpiresAt } : {}),
+            paymentProvider: data.provider || 'Stripe Payments',
+          }).catch(() => {});
+        }
         onEnterApp();
+        return;
+      }
+
+      if (data?.stripeConfigured === false) {
+        setRestoreErrorMsg(
+          t(
+            'welcomeRestoreStripeUnconfigured',
+            'La verificación automática por email requiere configurar STRIPE_SECRET_KEY en las variables de entorno del servidor (Vercel). Si vinculaste tu cuenta antes, prueba «Entrar con Google».'
+          )
+        );
         return;
       }
 
@@ -492,19 +579,35 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const handleRestoreWithGoogle = async () => {
     setRestoreErrorMsg('');
     setRestoreStatusMsg('');
+    clearAuthError();
     setIsRestoringAccess(true);
     try {
-      await signIn();
-      setRestoreStatusMsg(
-        t(
-          'welcomeRestoreGoogleChecking',
-          'Cuenta Google conectada. Si ya tenías un pase guardado, entrarás automáticamente.'
-        )
-      );
-    } catch {
+      const result = await signIn();
+      if (result?.redirected) {
+        setRestoreStatusMsg(
+          t('welcomeRestoreGoogleRedirecting', 'Redirigiendo a Google para iniciar sesión...')
+        );
+        return;
+      }
+
+      if (result?.recoveredAccess || hasAppAccess()) {
+        onEnterApp();
+        return;
+      }
+
+      const signedEmail = result?.user?.email || '';
+      if (signedEmail && !restoreEmail) {
+        setRestoreEmail(signedEmail);
+      }
+
       setRestoreErrorMsg(
-        t('welcomeRestoreGoogleErr', 'No se pudo iniciar sesión con Google. Inténtalo de nuevo.')
+        `${t(
+          'welcomeRestoreGoogleConnectedNoPass',
+          'Cuenta Google conectada, pero no encontramos un pase activo asociado a ese email. Si pagaste con otro correo, introdúcelo abajo en «Recuperar Acceso».'
+        )}${signedEmail ? ` (${signedEmail})` : ''}`
       );
+    } catch (err: any) {
+      setRestoreErrorMsg(getGoogleErrorMessage(err?.code));
     } finally {
       setIsRestoringAccess(false);
     }

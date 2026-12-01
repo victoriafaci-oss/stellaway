@@ -22,6 +22,7 @@ import { useLanguage } from './context/LanguageContext';
 import { useAuth } from './context/AuthContext';
 import { getLocalizedPlanName } from './lib/i18nHelpers';
 import {
+  getRememberedUserEmail,
   getV2InitialRouteTab,
   hasAppAccess,
   hasRegisteredAccess,
@@ -29,8 +30,27 @@ import {
   isPwaShortcutLaunch,
   markAppInstalled,
   persistAppAccess,
+  restoreAccessFromIndexedDb,
   shouldSkipLanding,
 } from './lib/previewAccess';
+
+function safeAppStorageGet(key: string): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeAppStorageRemove(key: string): void {
+  try {
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
 
 export default function App() {
   const { language } = useLanguage();
@@ -94,8 +114,12 @@ export default function App() {
 
   const [tabHistory, setTabHistory] = useState<ActiveTab[]>(() => [activeTab]);
   const [nightVision, setNightVision] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('stellaway_night_vision') === 'true';
+    try {
+      if (typeof window !== 'undefined') {
+        return localStorage.getItem('stellaway_night_vision') === 'true';
+      }
+    } catch {
+      // Ignore storage access errors
     }
     return false;
   });
@@ -104,7 +128,11 @@ export default function App() {
   // Sync nightVision state to localStorage and document root classes
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      localStorage.setItem('stellaway_night_vision', nightVision.toString());
+      try {
+        localStorage.setItem('stellaway_night_vision', nightVision.toString());
+      } catch {
+        // Ignore storage access errors
+      }
       if (nightVision) {
         document.documentElement.classList.add('night-vision-active');
         document.body.classList.add('night-vision-active');
@@ -127,8 +155,12 @@ export default function App() {
   const [previewPostRegisterModal, setPreviewPostRegisterModal] = useState<boolean>(false);
   const [, setStudioVersionTick] = useState<number>(0);
   const [activePlanId, setActivePlanId] = useState<string | null>(() => {
-    if (typeof window !== 'undefined') {
-      return localStorage.getItem('stellaway_active_plan');
+    try {
+      if (typeof window !== 'undefined') {
+        return localStorage.getItem('stellaway_active_plan');
+      }
+    } catch {
+      // Ignore storage access errors
     }
     return null;
   });
@@ -203,7 +235,7 @@ export default function App() {
           provider: params.provider,
           transactionId: params.transactionId,
         });
-        localStorage.removeItem('stellaway_pending_checkout_email');
+        safeAppStorageRemove('stellaway_pending_checkout_email');
         setActivePlanId(params.planId);
 
         if (user) {
@@ -248,8 +280,8 @@ export default function App() {
                 planId: cap.planId || resolvedPlan,
                 email:
                   cap.customerEmail ||
-                  localStorage.getItem('stellaway_pending_checkout_email') ||
-                  localStorage.getItem('stellaway_user_email') ||
+                  safeAppStorageGet('stellaway_pending_checkout_email') ||
+                  safeAppStorageGet('stellaway_user_email') ||
                   undefined,
                 name: cap.customerName || undefined,
                 provider: 'PayPal Express',
@@ -291,8 +323,8 @@ export default function App() {
                   planId: info.planId || resolvedPlan,
                   email:
                     info.customerEmail ||
-                    localStorage.getItem('stellaway_pending_checkout_email') ||
-                    localStorage.getItem('stellaway_user_email') ||
+                    safeAppStorageGet('stellaway_pending_checkout_email') ||
+                    safeAppStorageGet('stellaway_user_email') ||
                     undefined,
                   provider: 'Stripe Payments',
                   transactionId: info.subscriptionId || sessionId,
@@ -315,8 +347,8 @@ export default function App() {
         } else {
           // Return without Checkout session_id (e.g. static Payment Link or manual URL param): verify by email
           const candidateEmail = (
-            localStorage.getItem('stellaway_pending_checkout_email') ||
-            localStorage.getItem('stellaway_user_email') ||
+            safeAppStorageGet('stellaway_pending_checkout_email') ||
+            safeAppStorageGet('stellaway_user_email') ||
             user?.email ||
             ''
           )
@@ -361,6 +393,34 @@ export default function App() {
             );
           }
         }
+      } else if (!isCancelledPayment && !isPayPalReturn && !hasRegisteredAccess()) {
+        // Attempt automatic access recovery from IndexedDB or remembered email (e.g. after PWA update)
+        void restoreAccessFromIndexedDb().then((restoredFromIdb) => {
+          if (restoredFromIdb || hasRegisteredAccess()) return;
+          if (safeAppStorageGet('stellaway_subscription_status') === 'cancelled') return;
+          const rememberedEmail = getRememberedUserEmail();
+          if (!rememberedEmail) return;
+          fetch('/api/verify-existing-access', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email: rememberedEmail, language }),
+          })
+            .then((r) => r.json())
+            .then((data) => {
+              if (data?.hasAccess) {
+                persistAppAccess({
+                  planId: data.planId || 'anual',
+                  email: data.customerEmail || rememberedEmail,
+                  trialExpiresAt: data.trialExpiresAt,
+                  provider: data.provider || 'Stripe Payments',
+                  transactionId: data.subscriptionId,
+                });
+              }
+            })
+            .catch(() => {
+              // Silent background recovery check
+            });
+        });
       }
     }
 
@@ -381,7 +441,11 @@ export default function App() {
   // Automatically enter dashboard if access is restored while in welcome paywall or landing
   useEffect(() => {
     const syncAccessToView = () => {
-      setActivePlanId(localStorage.getItem('stellaway_active_plan'));
+      try {
+        setActivePlanId(localStorage.getItem('stellaway_active_plan'));
+      } catch {
+        // Ignore storage access errors
+      }
       if (typeof window !== 'undefined') {
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('view') === 'landing') return;

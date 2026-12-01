@@ -90,10 +90,14 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
   const [registeredTrialEmail, setRegisteredTrialEmail] = useState<string | null>(null);
 
   useEffect(() => {
-    const savedTrialContact =
-      localStorage.getItem('stellaway_trial_email') || localStorage.getItem('stellaway_trial_phone');
-    if (savedTrialContact) {
-      setRegisteredTrialEmail(savedTrialContact);
+    try {
+      const savedTrialContact =
+        localStorage.getItem('stellaway_trial_email') || localStorage.getItem('stellaway_trial_phone');
+      if (savedTrialContact) {
+        setRegisteredTrialEmail(savedTrialContact);
+      }
+    } catch {
+      // Ignore storage access errors
     }
   }, []);
 
@@ -394,8 +398,15 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                                 return;
                               }
 
-                              const usedEmails = JSON.parse(localStorage.getItem('stellaway_used_trial_emails') || '[]');
-                              const deviceUsed = localStorage.getItem('stellaway_device_trial_used');
+                              let usedEmails: string[] = [];
+                              let deviceUsed: string | null = null;
+                              try {
+                                const parsed = JSON.parse(localStorage.getItem('stellaway_used_trial_emails') || '[]');
+                                if (Array.isArray(parsed)) usedEmails = parsed;
+                                deviceUsed = localStorage.getItem('stellaway_device_trial_used');
+                              } catch {
+                                usedEmails = [];
+                              }
 
                               if (usedEmails.includes(cleanEmail) || deviceUsed === 'true') {
                                 setTrialErrorMsg(t('mcErrUsedDevice', '⚠️ Este email o dispositivo ya ha disfrutado de los 2 Días Gratis. Selecciona el Plan Mensual (3,99 €) o Anual (19,99 €).'));
@@ -404,8 +415,12 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
 
                               setIsTrialSubmitting(true);
                               try {
-                                localStorage.setItem('stellaway_user_email', cleanEmail);
-                                localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
+                                try {
+                                  localStorage.setItem('stellaway_user_email', cleanEmail);
+                                  localStorage.setItem('stellaway_pending_checkout_email', cleanEmail);
+                                } catch {
+                                  // Ignore storage access errors
+                                }
 
                                 const res = await fetch('/api/verify-trial-email', {
                                   method: 'POST',
