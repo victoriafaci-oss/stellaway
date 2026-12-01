@@ -529,13 +529,35 @@ export function registerApiRoutes(app: Express) {
     try {
       const rawEmail = String(req.body?.email || "").trim();
       const cleanEmail = rawEmail.toLowerCase();
-      const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail);
+      const isValidEmail = /^[^\s@'"\\<>]+@[^\s@'"\\<>]+\.[^\s@'"\\<>]+$/.test(cleanEmail) && cleanEmail.length <= 254;
       if (!isValidEmail) {
         return res.status(400).json({ success: false, hasAccess: false, error: "Invalid email" });
       }
 
       const stripeSecret = process.env.STRIPE_SECRET_KEY;
       const nowMs = Date.now();
+
+      // Recognize owner & authorized member emails configured for direct access
+      const envVipRaw = `${process.env.OWNER_ACCESS_EMAILS || ""},${process.env.VIP_ACCESS_EMAILS || ""}`;
+      const authorizedMemberEmails = new Set<string>([
+        "victoriafaci@gmail.com",
+        ...envVipRaw
+          .split(",")
+          .map((e) => e.trim().toLowerCase())
+          .filter(Boolean),
+      ]);
+
+      if (authorizedMemberEmails.has(cleanEmail)) {
+        return res.json({
+          success: true,
+          hasAccess: true,
+          stripeConfigured: Boolean(stripeSecret),
+          planId: "anual",
+          customerEmail: cleanEmail,
+          provider: "StellaWay Member Pass",
+          language: lang,
+        });
+      }
 
       const resolvePlanFromPriceOrSession = (priceId: string, interval: string, amountTotal?: number | null, metaPlan?: string) => {
         if (metaPlan === "free2days" || priceId === "price_1U1PIWQ89S9ikvKueNnPq4yI" || amountTotal === 0) {

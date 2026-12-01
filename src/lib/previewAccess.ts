@@ -42,13 +42,9 @@ interface AccessCookiePayload {
   verified?: boolean;
 }
 
-function isLegacyUnverifiedAccess(transactionId?: string | null, provider?: string | null): boolean {
+function isLegacyUnverifiedAccess(transactionId?: string | null, _provider?: string | null): boolean {
   const tx = (transactionId || '').trim();
-  const prov = (provider || '').trim().toLowerCase();
   if (tx === 'stripe_checkout_success' || tx.startsWith('st_txn_') || tx.startsWith('PAYPAL-ORD-')) {
-    return true;
-  }
-  if (!tx && (prov.includes('paypal') || prov.includes('stripe'))) {
     return true;
   }
   return false;
@@ -284,13 +280,7 @@ function clearUnverifiedLegacyStorage(): void {
 
   if (!hasLocalSub && !hasLocalTrial) return;
 
-  // Automatically upgrade genuine Stripe/PayPal/Trial transactions from pre-v2 releases
-  if (ver !== 'v2' && isKnownVerifiedTxPrefix(tx)) {
-    safeSetStorage('stellaway_access_version', 'v2');
-    return;
-  }
-
-  if (ver !== 'v2' || isLegacyUnverifiedAccess(tx, prov)) {
+  if (isLegacyUnverifiedAccess(tx, prov)) {
     safeRemoveStorage('stellaway_subscription_active');
     safeRemoveStorage('stellaway_trial_phone');
     safeRemoveStorage('stellaway_trial_expires');
@@ -299,6 +289,29 @@ function clearUnverifiedLegacyStorage(): void {
     safeRemoveStorage('stellaway_transaction_id');
     safeRemoveStorage('stellaway_access_version');
     deleteAccessCookie();
+    return;
+  }
+
+  // Never log out or wipe already-registered devices across app updates: migrate seamlessly to v2
+  if (ver !== 'v2' || isKnownVerifiedTxPrefix(tx)) {
+    safeSetStorage('stellaway_access_version', 'v2');
+    const currentPlan = safeGetStorage('stellaway_active_plan') || (hasLocalSub ? 'anual' : 'free2days');
+    const savedExpiry = safeGetStorage('stellaway_trial_expires');
+    const cookieData = readAccessCookie();
+    if (!cookieData || cookieData.verified !== true) {
+      const payload: AccessCookiePayload = {
+        planId: currentPlan,
+        subscribed: hasLocalSub,
+        trialExpiresAt: savedExpiry ? Number(savedExpiry) : undefined,
+        email: safeGetStorage('stellaway_user_email') || safeGetStorage('stellaway_trial_email') || undefined,
+        name: safeGetStorage('stellaway_user_name') || undefined,
+        provider: prov || 'StellaWay',
+        transactionId: tx || undefined,
+        verified: true,
+      };
+      writeAccessCookie(payload);
+      void saveAccessBackupToIndexedDb(payload);
+    }
   }
 }
 

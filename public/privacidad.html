@@ -91,19 +91,27 @@
     <ul>
       <li><strong>Gestión de altas y suscripciones:</strong> Procesar las compras o periodos de prueba de las funciones astronómicas.</li>
       <li><strong>Datos de geolocalización:</strong> Si el usuario lo autoriza expresamente en su dispositivo, la aplicación utiliza sus coordenadas aproximadas únicamente en el cliente (navegador/móvil) para calcular la elevación de los astros, la visibilidad de la Vía Láctea y las previsiones de eclipse en su ubicación local. No se guardan ni comercializan históricos de ubicación.</li>
-      <li><strong>Almacenamiento local (LocalStorage):</strong> Se utilizan identificadores de sesión en el navegador para recordar el estado activo de la suscripción y evitar solicitar el pago en cada visita.</li>
+      <li><strong>Almacenamiento local (LocalStorage e IndexedDB):</strong> Se utilizan identificadores técnicos en el dispositivo para recordar el estado activo de la suscripción, el idioma seleccionado, favoritos y el funcionamiento sin conexión tras actualizar la aplicación.</li>
     </ul>
 
-    <h2>3. Pasarela de Pago y Seguridad</h2>
-    <p>Para la gestión de cobros y suscripciones se utiliza la plataforma <strong>Stripe Inc.</strong> Stripe recopila directamente los datos de pago y facturación bajo sus propios estándares de seguridad y certificación PCI-DSS. StellaWay no almacena en ningún caso los datos íntegros de tarjetas de crédito o débito.</p>
+    <h2>3. Cookies Técnicas (Sin Publicidad ni Rastreo)</h2>
+    <p>StellaWay utiliza exclusivamente <strong>cookies propias estrictamente técnicas</strong> necesarias para prestar el servicio solicitado por el usuario:</p>
+    <ul>
+      <li><code>stellaway_access_v2</code>: mantiene verificado su pase, suscripción o periodo de prueba para que no pierda el acceso al abrir la aplicación o tras actualizarla.</li>
+      <li><code>stellaway_installed_v1</code>: recuerda si ha añadido la aplicación como acceso directo (PWA) en su dispositivo para abrirla directamente.</li>
+    </ul>
+    <p><strong>No utilizamos cookies publicitarias, de perfilado ni de analítica de terceros.</strong> Al tratarse únicamente de cookies técnicas exentas conforme al artículo 22.2 de la LSSI-CE, no se requiere consentimiento mediante banner previo para acceder a la aplicación.</p>
 
-    <h2>4. Legitimación para el Tratamiento</h2>
+    <h2>4. Pasarelas de Pago, Autenticación y Seguridad</h2>
+    <p>Para la gestión de cobros y suscripciones se utilizan las plataformas <strong>Stripe Inc.</strong> y <strong>PayPal</strong>, y opcionalmente <strong>Google / Firebase Authentication</strong> si decide vincular su cuenta o calendario. Dichos proveedores pueden emplear sus propias cookies técnicas estrictamente necesarias para la autenticación segura y la prevención de fraude bajo sus respectivas políticas y certificación PCI-DSS. StellaWay no almacena en ningún caso los datos íntegros de tarjetas bancarias.</p>
+
+    <h2>5. Legitimación para el Tratamiento</h2>
     <p>La base jurídica que legitima el tratamiento de sus datos es la ejecución de la relación contractual o la prestación del servicio solicitado (Art. 6.1.b RGPD), así como su consentimiento explícito para funciones como la geolocalización precisa.</p>
 
-    <h2>5. Conservación de los Datos</h2>
+    <h2>6. Conservación de los Datos</h2>
     <p>Los datos vinculados a transacciones se conservarán durante el tiempo legalmente exigible para el cumplimiento de obligaciones fiscales y contables vigentes en España.</p>
 
-    <h2>6. Derechos del Usuario (ARCO / RGPD)</h2>
+    <h2>7. Derechos del Usuario (ARCO / RGPD)</h2>
     <p>Usted puede ejercer en cualquier momento sus derechos de acceso, rectificación, supresión (derecho al olvido), limitación del tratamiento, portabilidad y oposición. Para ejercerlos, o para cualquier duda sobre sus datos, puede dirigirse al equipo de StellaWay. Asimismo, tiene derecho a presentar una reclamación ante la <strong>Agencia Española de Protección de Datos (AEPD)</strong> (www.aepd.es) si considera vulnerados sus derechos.</p>
 
     <div class="footer">

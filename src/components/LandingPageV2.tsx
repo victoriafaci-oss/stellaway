@@ -1472,6 +1472,10 @@ export const LandingPageV2: React.FC<LandingPageV2Props> = ({
                   <h4 className="font-semibold text-white mb-1">{t('landingLegalPriv3Title', '3. Derechos del usuario')}</h4>
                   <p>{t('landingLegalPriv3Body', 'Puedes borrar datos locales offline, revocar permisos o tramitar la baja definitiva desde Ajustes o el Portal de Clientes Stripe.')}</p>
                 </div>
+                <div>
+                  <h4 className="font-semibold text-white mb-1">{t('landingLegalPriv4Title', '4. Cookies técnicas (sin rastreo ni publicidad)')}</h4>
+                  <p>{t('landingLegalPriv4Body', 'StellaWay solo emplea cookies estrictamente técnicas (stellaway_access_v2 y stellaway_installed_v1) y almacenamiento local para recordar tu suscripción activa, idioma y acceso PWA tras actualizaciones. No utilizamos cookies publicitarias ni analíticas de terceros.')}</p>
+                </div>
               </div>
             )}
 
