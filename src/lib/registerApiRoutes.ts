@@ -1040,7 +1040,13 @@ export function registerApiRoutes(app: Express) {
           de: "E-Mail verifiziert! Genieße 48 Stunden Vollzugriff auf StellaWay.",
         };
 
-        const trialTxId = `trial_${crypto.randomBytes(6).toString("hex")}`;
+        const trialNonce = crypto.randomBytes(6).toString("hex");
+        const trialSig = crypto
+          .createHmac("sha256", secret)
+          .update(`${cleanEmail}:${trialNonce}`)
+          .digest("hex")
+          .slice(0, 12);
+        const trialTxId = `trial_${trialNonce}_${trialSig}`;
         return res.json({
           success: true,
           verified: true,

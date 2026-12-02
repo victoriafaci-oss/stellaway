@@ -422,54 +422,63 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                                   // Ignore storage access errors
                                 }
 
-                                const existing = await verifyAccessByEmail(cleanEmail, language);
-                                if (existing.hasAccess) {
-                                  persistAppAccess({
-                                    planId: existing.planId || 'anual',
-                                    email: existing.customerEmail || cleanEmail,
-                                    name: `${cleanFirst} ${cleanLast}`.trim(),
-                                    trialExpiresAt: existing.trialExpiresAt,
-                                    provider: existing.provider || 'Stripe Payments',
-                                    transactionId: existing.subscriptionId,
-                                  });
-                                  setRegisteredTrialEmail(existing.customerEmail || cleanEmail);
-                                  setEmailSentStep(false);
-                                  setTrialErrorMsg('');
-                                  closeModal();
-                                  setActiveTab('dashboard');
-                                  return;
-                                }
+                                  const existing = await verifyAccessByEmail(cleanEmail, language);
+                                  if (existing.hasAccess) {
+                                    const resolvedPlanId = existing.planId || 'anual';
+                                    persistAppAccess({
+                                      planId: resolvedPlanId,
+                                      email: existing.customerEmail || cleanEmail,
+                                      name: `${cleanFirst} ${cleanLast}`.trim(),
+                                      trialExpiresAt: existing.trialExpiresAt,
+                                      provider: existing.provider || 'Stripe Payments',
+                                      transactionId: existing.subscriptionId,
+                                    });
+                                    setRegisteredTrialEmail(existing.customerEmail || cleanEmail);
+                                    setEmailSentStep(false);
+                                    setTrialErrorMsg('');
+                                    closeModal();
+                                    window.dispatchEvent(
+                                      new CustomEvent('stellaway-registration-complete', {
+                                        detail: { planId: resolvedPlanId },
+                                      })
+                                    );
+                                    return;
+                                  }
 
-                                const res = await fetch('/api/verify-trial-email', {
-                                  method: 'POST',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ firstName: cleanFirst, lastName: cleanLast, email: cleanEmail, language }),
-                                });
-                                const data = await res.json();
-
-                                if (res.ok && data?.verified === true) {
-                                  const resolvedPlanId = data.planId || 'free2days';
-                                  const isTrial = resolvedPlanId === 'free2days' || resolvedPlanId === 'trial_48h';
-                                  const trialExpiresAt = isTrial
-                                    ? data.expiresAt
-                                      ? new Date(data.expiresAt).getTime()
-                                      : Date.now() + 172800000
-                                    : undefined;
-                                  persistAppAccess({
-                                    planId: resolvedPlanId,
-                                    email: data.email || cleanEmail,
-                                    name: `${cleanFirst} ${cleanLast}`.trim(),
-                                    trialExpiresAt,
-                                    provider: data.provider || 'StellaWay 48h Trial',
-                                    transactionId: data.trialId,
+                                  const res = await fetch('/api/verify-trial-email', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ firstName: cleanFirst, lastName: cleanLast, email: cleanEmail, language }),
                                   });
-                                  setRegisteredTrialEmail(data.email || cleanEmail);
-                                  setEmailSentStep(false);
-                                  setTrialErrorMsg('');
-                                  closeModal();
-                                  setActiveTab('dashboard');
-                                  return;
-                                }
+                                  const data = await res.json();
+
+                                  if (res.ok && data?.verified === true) {
+                                    const resolvedPlanId = data.planId || 'free2days';
+                                    const isTrial = resolvedPlanId === 'free2days' || resolvedPlanId === 'trial_48h';
+                                    const trialExpiresAt = isTrial
+                                      ? data.expiresAt
+                                        ? new Date(data.expiresAt).getTime()
+                                        : Date.now() + 172800000
+                                      : undefined;
+                                    persistAppAccess({
+                                      planId: resolvedPlanId,
+                                      email: data.email || cleanEmail,
+                                      name: `${cleanFirst} ${cleanLast}`.trim(),
+                                      trialExpiresAt,
+                                      provider: data.provider || 'StellaWay 48h Trial',
+                                      transactionId: data.trialId,
+                                    });
+                                    setRegisteredTrialEmail(data.email || cleanEmail);
+                                    setEmailSentStep(false);
+                                    setTrialErrorMsg('');
+                                    closeModal();
+                                    window.dispatchEvent(
+                                      new CustomEvent('stellaway-registration-complete', {
+                                        detail: { planId: resolvedPlanId },
+                                      })
+                                    );
+                                    return;
+                                  }
 
                                 if (res.ok && data?.codeSent && data?.challengeToken) {
                                   setTrialChallengeToken(data.challengeToken);
@@ -599,6 +608,12 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
                                   setRegisteredTrialEmail(cleanEmail);
                                   setEmailSentStep(false);
                                   setTrialErrorMsg('');
+                                  closeModal();
+                                  window.dispatchEvent(
+                                    new CustomEvent('stellaway-registration-complete', {
+                                      detail: { planId: 'free2days' },
+                                    })
+                                  );
                                 } else {
                                   setTrialErrorMsg(data?.error || t('welcomeErrInvalidCode', 'Código de verificación incorrecto o caducado.'));
                                 }

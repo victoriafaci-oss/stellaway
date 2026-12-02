@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import { LanguageProvider } from './context/LanguageContext';
-import { markAppInstalled } from './lib/previewAccess';
+import { clearAppInstalled, markAppInstalled } from './lib/previewAccess';
 import './index.css';
 
 declare global {
@@ -16,6 +16,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('beforeinstallprompt', (e: Event) => {
     e.preventDefault();
     window.__stellawayDeferredPrompt = e;
+    clearAppInstalled();
     window.dispatchEvent(new CustomEvent('stellaway-install-prompt-ready'));
   });
 

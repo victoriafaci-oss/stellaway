@@ -196,8 +196,6 @@ function deleteAccessCookie(): void {
 
 export function isPwaShortcutLaunch(): boolean {
   if (typeof window === 'undefined') return false;
-  const urlParams = new URLSearchParams(window.location.search);
-  if (urlParams.get('source') === 'pwa') return true;
   const isStandalone =
     window.matchMedia?.('(display-mode: standalone)').matches ||
     window.matchMedia?.('(display-mode: fullscreen)').matches ||
@@ -215,6 +213,17 @@ export function markAppInstalled(): void {
     const maxAge = 60 * 60 * 24 * 365;
     const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
     document.cookie = `${INSTALLED_COOKIE_NAME}=1; max-age=${maxAge}; path=/; SameSite=Lax${secureFlag}`;
+  } catch {
+    // Ignore cookie errors
+  }
+}
+
+export function clearAppInstalled(): void {
+  if (typeof window === 'undefined') return;
+  safeRemoveStorage(INSTALLED_STORAGE_KEY);
+  try {
+    const secureFlag = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${INSTALLED_COOKIE_NAME}=; max-age=0; path=/; SameSite=Lax${secureFlag}`;
   } catch {
     // Ignore cookie errors
   }

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { isAppInstalledOnDevice, isPwaShortcutLaunch } from '../lib/previewAccess';
+import { isPwaShortcutLaunch } from '../lib/previewAccess';
 import eclipseImg from '../assets/images/eclipse_total_2026_1787656886887.jpg';
 
 interface DashboardViewProps {
@@ -33,19 +33,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const { t } = useLanguage();
   const [showMobileInstallBar, setShowMobileInstallBar] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return !isPwaShortcutLaunch() && !isAppInstalledOnDevice();
+    return !isPwaShortcutLaunch();
   });
   // Real dynamic countdown to August 2, 2027 10:10 UTC (The Great Eclipse of the Century)
   const [timeLeft, setTimeLeft] = useState({ days: 342, hours: 14, minutes: 22, seconds: 45 });
 
   useEffect(() => {
     const syncInstalled = () => {
-      if (isPwaShortcutLaunch() || isAppInstalledOnDevice()) {
+      if (isPwaShortcutLaunch()) {
         setShowMobileInstallBar(false);
       }
     };
-    window.addEventListener('appinstalled', syncInstalled);
-    return () => window.removeEventListener('appinstalled', syncInstalled);
+    const handleAppInstalled = () => {
+      setShowMobileInstallBar(false);
+    };
+    window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('stellaway-install-prompt-ready', syncInstalled);
+    return () => {
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('stellaway-install-prompt-ready', syncInstalled);
+    };
   }, []);
 
   useEffect(() => {

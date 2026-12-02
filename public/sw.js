@@ -102,14 +102,22 @@ self.addEventListener('fetch', (event) => {
               cache.put(event.request, responseToCache);
             });
           }
+          if (event.request.mode === 'navigate' && networkResponse && networkResponse.redirected) {
+            return new Response(networkResponse.body, {
+              status: networkResponse.status,
+              statusText: networkResponse.statusText,
+              headers: networkResponse.headers,
+            });
+          }
           return networkResponse;
         })
         .catch(() => {
           return caches.match(event.request).then((cachedResponse) => {
             if (cachedResponse) return cachedResponse;
-            if (event.request.mode === 'navigate') {
+            if (event.request.mode === 'navigate' || requestUrl.pathname === '/') {
               return caches.match('/index.html').then((indexFallback) => indexFallback || caches.match('/'));
             }
+            return new Response('', { status: 503, statusText: 'Offline' });
           });
         })
     );

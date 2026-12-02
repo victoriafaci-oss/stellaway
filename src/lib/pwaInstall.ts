@@ -1,4 +1,5 @@
 import {
+  clearAppInstalled,
   getRememberedUserEmail,
   hasRegisteredAccess,
   markAppInstalled,
@@ -7,6 +8,16 @@ import {
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
+export function setDeferredInstallPrompt(event: BeforeInstallPromptEvent | Event | null): void {
+  if (typeof window === 'undefined') return;
+  const win = window as unknown as { __stellawayDeferredPrompt?: BeforeInstallPromptEvent | null };
+  win.__stellawayDeferredPrompt = (event as BeforeInstallPromptEvent | null) || null;
+  if (event) {
+    // If the browser fires beforeinstallprompt, the PWA is NOT currently installed
+    clearAppInstalled();
+  }
 }
 
 export function getDeferredInstallPrompt(): BeforeInstallPromptEvent | null {
@@ -35,13 +46,20 @@ export function isAndroidDevice(): boolean {
   return /Android/i.test(window.navigator.userAgent || '');
 }
 
+export function isChromeAndroidBrowser(): boolean {
+  if (!isAndroidDevice() || isRestrictedAndroidWebView()) return false;
+  const ua = window.navigator.userAgent || '';
+  return /Chrome\/\d+/i.test(ua) && !/EdgA|OPR|SamsungBrowser|Firefox/i.test(ua);
+}
+
 export function isStandaloneMode(): boolean {
   if (typeof window === 'undefined') return false;
   return Boolean(
     window.matchMedia?.('(display-mode: standalone)').matches ||
       window.matchMedia?.('(display-mode: fullscreen)').matches ||
       window.matchMedia?.('(display-mode: minimal-ui)').matches ||
-      (window.navigator as Navigator & { standalone?: boolean }).standalone
+      (window.navigator as Navigator & { standalone?: boolean }).standalone ||
+      (typeof document !== 'undefined' && document.referrer.startsWith('android-app://'))
   );
 }
 
@@ -70,7 +88,7 @@ export async function triggerNativeInstall(): Promise<
   }
 
   const promptEvent = getDeferredInstallPrompt();
-  if (!promptEvent) {
+  if (!promptEvent || typeof promptEvent.prompt !== 'function') {
     return 'unavailable';
   }
 
@@ -84,8 +102,13 @@ export async function triggerNativeInstall(): Promise<
       return 'installed';
     }
     return 'dismissed';
-  } catch {
-    // Keep deferredPrompt intact if prompt() failed due to expired user activation
+  } catch (err: unknown) {
+    const errName = (err as { name?: string } | null)?.name || '';
+    // Only keep deferredPrompt if prompt() failed due to expired user activation (NotAllowedError)
+    if (errName !== 'NotAllowedError') {
+      clearDeferredInstallPrompt();
+      window.dispatchEvent(new CustomEvent('stellaway-install-prompt-ready'));
+    }
     return 'unavailable';
   }
 }
@@ -129,6 +152,7 @@ export async function openInSystemAndroidBrowser(): Promise<void> {
   const host = window.location.host;
   const isHttps = window.location.protocol === 'https:';
   const scheme = isHttps ? 'https' : 'http';
-  const intentUrl = `intent://${host}${targetPath}#Intent;scheme=${scheme};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+  const fallbackUrl = encodeURIComponent(`${scheme}://${host}${targetPath}`);
+  const intentUrl = `intent://${host}${targetPath}#Intent;scheme=${scheme};package=com.android.chrome;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${fallbackUrl};end`;
   window.location.href = intentUrl;
 }

@@ -22,6 +22,7 @@ import { useLanguage } from './context/LanguageContext';
 import { useAuth } from './context/AuthContext';
 import { getLocalizedPlanName } from './lib/i18nHelpers';
 import {
+  clearAppInstalled,
   consumePendingStripeCheckout,
   getRememberedUserEmail,
   getV2InitialRouteTab,
@@ -179,10 +180,15 @@ export default function App() {
   const activePlanName = activePlanId ? getLocalizedPlanName(activePlanId, language) : undefined;
 
   useEffect(() => {
+    if (getDeferredInstallPrompt()) {
+      clearAppInstalled();
+      setDeferredInstallPrompt(getDeferredInstallPrompt());
+    }
     // Listen for PWA install prompt event
     const handleBeforeInstall = (e: Event) => {
       e.preventDefault();
       (window as Window & { __stellawayDeferredPrompt?: Event | null }).__stellawayDeferredPrompt = e;
+      clearAppInstalled();
       setDeferredInstallPrompt(e);
     };
     const handleAppInstalled = () => {
@@ -276,7 +282,7 @@ export default function App() {
         setActiveTab('welcome');
         setTabHistory(['welcome']);
         setIsAfterPayment(true);
-        setShowInstallModal(false);
+        setShowInstallModal(!isStandaloneMode());
         window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       };
 
@@ -307,7 +313,7 @@ export default function App() {
               setActiveTab('dashboard');
               setTabHistory(['dashboard']);
               setIsAfterPayment(true);
-              setShowInstallModal(true);
+              setShowInstallModal(!isStandaloneMode());
             }
           })
           .catch(() => {
@@ -595,7 +601,7 @@ export default function App() {
     }
   }, [userProfileData, activeTab]);
 
-  const openPostRegisterWelcome = (planId?: string) => {
+  const openPostRegisterWelcome = React.useCallback((planId?: string) => {
     postRegisterWelcomeRef.current = true;
     setShowPostRegisterWelcome(true);
     setIsAfterPayment(true);
@@ -604,10 +610,24 @@ export default function App() {
     }
     setActiveTab('welcome');
     setTabHistory(['welcome']);
+    if (!isStandaloneMode()) {
+      setShowInstallModal(true);
+    }
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const handleRegistrationComplete = (e: Event) => {
+      const planId = (e as CustomEvent<{ planId?: string }>).detail?.planId;
+      openPostRegisterWelcome(planId);
+    };
+    window.addEventListener('stellaway-registration-complete', handleRegistrationComplete);
+    return () => {
+      window.removeEventListener('stellaway-registration-complete', handleRegistrationComplete);
+    };
+  }, [openPostRegisterWelcome]);
 
   const navigateTo = (newTab: ActiveTab) => {
     // If navigating to landing, always allow

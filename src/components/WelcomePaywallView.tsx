@@ -13,11 +13,7 @@ import {
   persistAppAccess,
   verifyAccessByEmail,
 } from '../lib/previewAccess';
-import {
-  isIOSDevice,
-  isStandaloneMode,
-  triggerNativeInstall,
-} from '../lib/pwaInstall';
+import { isStandaloneMode } from '../lib/pwaInstall';
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 
 interface WelcomePaywallViewProps {
@@ -235,7 +231,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             paymentProvider: existing.provider || 'Stripe Payments',
           }).catch(() => {});
         }
-        onEnterApp();
+        if (!isStandaloneMode() && onPostRegisterWelcome) {
+          onPostRegisterWelcome(resolvedPlanId);
+        } else {
+          onEnterApp();
+        }
         return;
       }
 
@@ -283,9 +283,6 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(data.email || cleanEmail);
         setEmailStep('verified');
-        if (!isIOSDevice() && !isStandaloneMode()) {
-          await triggerNativeInstall();
-        }
         if (!onPostRegisterWelcome) {
           onEnterApp();
         }
@@ -366,9 +363,6 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(cleanEmail);
         setEmailStep('verified');
-        if (!isIOSDevice() && !isStandaloneMode()) {
-          await triggerNativeInstall();
-        }
         if (!onPostRegisterWelcome) {
           onEnterApp();
         }
@@ -443,7 +437,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             transactionId: existing.subscriptionId,
           });
           setIsProcessingPayment(false);
-          onEnterApp();
+          if (!isStandaloneMode() && onPostRegisterWelcome) {
+            onPostRegisterWelcome(resolvedPlanId);
+          } else {
+            onEnterApp();
+          }
           return;
         }
       }
@@ -563,10 +561,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             paymentProvider: result.provider || 'Stripe Payments',
           }).catch(() => {});
         }
-        if (!isIOSDevice() && !isStandaloneMode()) {
-          await triggerNativeInstall();
+        if (!isStandaloneMode() && onPostRegisterWelcome) {
+          onPostRegisterWelcome(resolvedPlanId);
+        } else {
+          onEnterApp();
         }
-        onEnterApp();
         return;
       }
 
@@ -1140,11 +1139,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                   <div className="pt-1">
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (!isIOSDevice() && !isStandaloneMode()) {
-                          const res = await triggerNativeInstall();
-                          if (res === 'installed') return;
-                        }
+                      onClick={() => {
                         if (onTriggerInstall) {
                           onTriggerInstall();
                         } else {
@@ -1434,11 +1429,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                   <div className="pt-2">
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (!isIOSDevice() && !isStandaloneMode()) {
-                          const res = await triggerNativeInstall();
-                          if (res === 'installed') return;
-                        }
+                      onClick={() => {
                         if (onTriggerInstall) {
                           onTriggerInstall();
                         } else {
