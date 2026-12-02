@@ -245,7 +245,7 @@ export function shouldSkipLanding(): boolean {
   if (typeof window === 'undefined') return false;
   const urlParams = new URLSearchParams(window.location.search);
   if (urlParams.get('view') === 'landing') return false;
-  return isPwaShortcutLaunch() || hasRegisteredAccess();
+  return hasRegisteredAccess();
 }
 
 export function getRememberedUserEmail(): string | null {

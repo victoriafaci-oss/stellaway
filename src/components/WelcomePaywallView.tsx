@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { ActiveTab } from '../types';
 import { useLanguage } from '../context/LanguageContext';
 import { useAuth } from '../context/AuthContext';
-import { StellaLogo } from './StellaLogo';
 import { SubscriptionCancellationModal } from './SubscriptionCancellationModal';
+import { PostRegisterWelcomeView } from './PostRegisterWelcomeView';
 import { withStripeLocale, getLocalizedPlanName } from '../lib/i18nHelpers';
 import {
   hasAppAccess,
@@ -21,6 +21,8 @@ interface WelcomePaywallViewProps {
   nightVision?: boolean;
   selectedPlanDefault?: 'free2days' | 'mensual' | 'anual';
   onTriggerInstall?: () => void;
+  showPostRegisterWelcome?: boolean;
+  onPostRegisterWelcome?: (planId?: string) => void;
 }
 
 function safeStorageGet(key: string): string | null {
@@ -44,9 +46,11 @@ function safeStorageSet(key: string, value: string): void {
 export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   onEnterApp,
   onNavigateTab,
-  nightVision,
+  nightVision: _nightVision,
   selectedPlanDefault = 'anual',
   onTriggerInstall,
+  showPostRegisterWelcome = false,
+  onPostRegisterWelcome,
 }) => {
   const { t, language } = useLanguage();
   const { user, saveUserProfileData } = useAuth();
@@ -111,7 +115,7 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
   const v2Mode = isV2OpenMode();
   const [v2PreviewState, setV2PreviewState] = useState<'post_register' | 'paywall'>('post_register');
   const hasAccess = hasAppAccess() || Boolean(paymentSuccessData);
-  const showUnlockedVisual = v2Mode ? v2PreviewState === 'post_register' : hasAccess;
+  const showUnlockedVisual = v2Mode ? v2PreviewState === 'post_register' : showPostRegisterWelcome;
 
   // Check saved trial on mount & listen for payment notices
   useEffect(() => {
@@ -171,23 +175,6 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
         setEmailTrialOtpEnabled(false);
       });
   }, [language]);
-
-  const handleNavigate = (tab: ActiveTab) => {
-    if (!hasAccess) {
-      const targetElement = document.getElementById('planes-pago');
-      if (targetElement) {
-        targetElement.scrollIntoView({ behavior: 'smooth' });
-      }
-      setTrialError(t('welcomeErrProtected', 'Acceso protegido: selecciona 48h gratis o una suscripción para entrar.'));
-      return;
-    }
-
-    if (onNavigateTab) {
-      onNavigateTab(tab);
-    } else {
-      onEnterApp();
-    }
-  };
 
   // Handle Name + Email submission for 48-hour free trial
   const handleSendEmailCode = async (e: React.FormEvent) => {
@@ -267,6 +254,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             ? new Date(data.expiresAt).getTime()
             : Date.now() + 48 * 3600 * 1000
           : undefined;
+        if (onPostRegisterWelcome) {
+          onPostRegisterWelcome(resolvedPlanId);
+        }
         persistAppAccess({
           planId: resolvedPlanId,
           email: data.email || cleanEmail,
@@ -288,11 +278,8 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(data.email || cleanEmail);
         setEmailStep('verified');
-        onEnterApp();
-        if (onTriggerInstall) {
-          onTriggerInstall();
-        } else {
-          window.dispatchEvent(new CustomEvent('open-install-modal'));
+        if (!onPostRegisterWelcome) {
+          onEnterApp();
         }
         return;
       }
@@ -347,6 +334,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
       if (res.ok && data?.verified === true) {
         const trialExpiresAt = data.expiresAt ? new Date(data.expiresAt).getTime() : Date.now() + 48 * 3600 * 1000;
+        if (onPostRegisterWelcome) {
+          onPostRegisterWelcome('free2days');
+        }
         persistAppAccess({
           planId: 'free2days',
           email: cleanEmail,
@@ -368,11 +358,8 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(cleanEmail);
         setEmailStep('verified');
-        onEnterApp();
-        if (onTriggerInstall) {
-          onTriggerInstall();
-        } else {
-          window.dispatchEvent(new CustomEvent('open-install-modal'));
+        if (!onPostRegisterWelcome) {
+          onEnterApp();
         }
       } else {
         setTrialError(
@@ -581,10 +568,15 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
       if (result.stripeConfigured === false) {
         setRestoreErrorMsg(
-          t(
-            'welcomeRestoreStripeUnconfigured',
-            'La verificación automática por email requiere configurar STRIPE_SECRET_KEY en las variables de entorno del servidor (Vercel).'
-          )
+          isAiStudioEnvironment()
+            ? t(
+                'welcomeRestorePreviewUnavailable',
+                'La verificación automática de compras Stripe funciona desde el dominio publicado. Aquí puedes usar el email autorizado o activar las 48h gratis abajo.'
+              )
+            : t(
+                'welcomeRestoreStripeUnconfigured',
+                'No pudimos verificar tu compra automáticamente en este momento. Comprueba que escribiste el mismo email de tu pago o activa las 48h gratis abajo.'
+              )
         );
         return;
       }
@@ -685,276 +677,80 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
         </div>
       )}
 
-      {/* V2 POST-REGISTRATION CONFIRMATION PREVIEW CARD (Exact screen users see right after registering/paying) */}
-      {v2Mode && v2PreviewState === 'post_register' && (
-        <div className="p-6 sm:p-8 rounded-2xl bg-emerald-950/45 border border-emerald-400/50 space-y-5 text-center shadow-2xl">
-          <div className="w-12 h-12 rounded-full bg-emerald-400 text-slate-950 mx-auto flex items-center justify-center">
-            <span className="material-symbols-outlined text-2xl font-bold">check</span>
-          </div>
-          <div>
-            <span className="inline-block text-[11px] font-bold text-emerald-300 uppercase tracking-wider mb-1">
-              Vista Post-Registro / Post-Pago
-            </span>
-            <h2 className="text-xl sm:text-2xl font-bold text-white">
-              {t('welcomeSuccessTitle', '¡Suscripción Activada con Éxito!')}
-            </h2>
-            <p className="text-xs sm:text-sm text-emerald-200 mt-1">
-              {t('welcomeProcessedBy', 'Procesado por')} <strong>Stripe Payments / StellaWay</strong> ·{' '}
-              {t('welcomeStatusActiveValue', 'Activo · Acceso Total')}
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                if (onTriggerInstall) {
-                  onTriggerInstall();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-install-modal'));
-                }
-              }}
-              className="w-full sm:w-auto px-6 py-3 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-base">install_mobile</span>
-              <span>{t('welcomeInstallIconPhoneBtn', 'Poner Icono en Pantalla de mi Teléfono')}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onEnterApp}
-              className="w-full sm:w-auto px-7 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-            >
-              <span>{t('welcomeEnterDashboard', 'Entrar al Dashboard de Astroturismo')}</span>
-              <span className="material-symbols-outlined text-base">arrow_forward</span>
-            </button>
-          </div>
-
-          <div className="p-3 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-100 text-xs font-semibold leading-relaxed max-w-md mx-auto flex items-start gap-2 text-left">
-            <span className="material-symbols-outlined text-amber-300 text-base shrink-0 mt-0.5">phone_iphone</span>
-            <span>
-              {t(
-                'installIosBannerNotice',
-                '¿Tienes iPhone? En Apple se añade desde Safari: toca Compartir (□↑) → «Añadir a la pantalla de inicio» → «Añadir».'
-              )}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* 1. HERO BRANDING & WELCOME BANNER */}
-      <div className="relative rounded-2xl overflow-hidden p-6 sm:p-10 border border-white/15 bg-[#0B0F1A] shadow-2xl">
-        {/* High-contrast Milky Way backdrop with measured dark scrim */}
-        <div className="absolute inset-0 pointer-events-none">
-          <img
-            src={heroNebulaImg}
-            alt=""
-            referrerPolicy="no-referrer"
-            onError={(e) => {
-              (e.currentTarget as HTMLImageElement).style.display = 'none';
-            }}
-            className="w-full h-full object-cover object-center opacity-45"
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(135deg, rgba(6,8,15,0.92) 0%, rgba(11,15,26,0.78) 55%, rgba(6,8,15,0.94) 100%)',
-            }}
-          />
-        </div>
-
-        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-8">
-          <div className="space-y-4 max-w-3xl">
-            <span className="inline-block text-xs font-semibold text-amber-300 tracking-wide">
-              {t('welcomePlatformBadge', 'Plataforma Oficial de Astroturismo & Observación Estelar')}
-            </span>
-
-            <h1
-              id="welcome-heading"
-              className="text-3xl sm:text-4xl lg:text-5xl font-bold leading-tight tracking-tight text-white [text-wrap:balance]"
-            >
-              {t('welcomeTitle', 'Bienvenido a')}{' '}
-              <span
-                className="italic font-semibold text-[#FFD700]"
-                style={{ fontFamily: "'Playfair Display', serif" }}
-              >
-                {t('welcomeSubtitle', 'StellaWay Astroturismo')}
-              </span>
-            </h1>
-
-            <p className="text-sm sm:text-base text-slate-300 leading-relaxed max-w-2xl">
-              {t(
-                'welcomeDesc',
-                'Descubre los mejores cielos oscuros de España, telemetría atmosférica en tiempo real, mapas satelitales de contaminación lumínica (Bortle 1 a 9) y la cobertura más avanzada para el Gran Eclipse Total Solar 2027.'
-              )}
-            </p>
-
-            {/* MODULES ACCESS STRIP */}
-            <div className="pt-2">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                <span className="text-xs font-semibold text-slate-300">
-                  {t('welcomeModulesTitle', 'Módulos y Funciones Incluidas')}
-                </span>
-                {showUnlockedVisual ? (
-                  <span className="text-[11px] text-emerald-300 font-semibold flex items-center gap-1">
-                    <span className="material-symbols-outlined text-sm">verified</span>
-                    <span>{t('welcomeStatusActive', '✓ Acceso Activo Desbloqueado')}</span>
-                  </span>
-                ) : (
-                  <span className="text-[11px] text-amber-300 font-semibold flex items-center gap-1">
-                    <span className="material-symbols-outlined text-sm">lock</span>
-                    <span>{t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}</span>
-                  </span>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('events')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    showUnlockedVisual
-                      ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
-                      : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
-                  }`}
-                  title={showUnlockedVisual ? t('events', 'Eventos Estelares') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
-                >
-                  <span className="material-symbols-outlined text-sm text-amber-300">flare</span>
-                  <span>{t('events', 'Eventos Estelares')}</span>
-                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('shop')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    showUnlockedVisual
-                      ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
-                      : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
-                  }`}
-                  title={showUnlockedVisual ? t('shopMenuTitle', 'Tienda Astronómica') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
-                >
-                  <span className="material-symbols-outlined text-sm text-amber-300">storefront</span>
-                  <span>{t('shopMenuTitle', 'Tienda Astronómica')}</span>
-                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('weather')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    showUnlockedVisual
-                      ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
-                      : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
-                  }`}
-                  title={showUnlockedVisual ? t('weather', 'Previsión del tiempo') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
-                >
-                  <span className="material-symbols-outlined text-sm text-sky-300">cloud_sync</span>
-                  <span>{t('weather', 'Previsión del tiempo')}</span>
-                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('dashboard')}
-                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors border cursor-pointer ${
-                    showUnlockedVisual
-                      ? 'bg-white/10 hover:bg-white/20 border-white/25 text-white'
-                      : 'bg-[#06080F]/70 border-white/15 text-slate-300 hover:border-amber-300/50 hover:text-white'
-                  }`}
-                  title={showUnlockedVisual ? t('dashboard', 'Dashboard Eclipse 2027') : t('welcomeModulesLock', 'Requiere Registro o Pase Activo')}
-                >
-                  <span className="material-symbols-outlined text-sm text-amber-300">eclipse</span>
-                  <span>{t('dashboard', 'Dashboard Eclipse 2027')}</span>
-                  {!showUnlockedVisual && <span className="material-symbols-outlined text-[13px] text-amber-300/80 ml-0.5">lock</span>}
-                </button>
-              </div>
+      {/* POST-REGISTRATION WELCOME PAGE (only shown AFTER registering/paying, or in V2 post_register preview) */}
+      {showUnlockedVisual ? (
+        <PostRegisterWelcomeView
+          onEnterApp={onEnterApp}
+          onTriggerInstall={onTriggerInstall}
+          onOpenCancelModal={() => setShowCancelModal(true)}
+          planId={selectedPlan}
+        />
+      ) : (
+        <>
+          {/* 1. CLEAN PAYMENT GATEWAY HEADER (NO app welcome, NO mobile install banner) */}
+          <div className="relative rounded-2xl overflow-hidden p-6 sm:p-9 border border-white/15 bg-[#0B0F1A] shadow-2xl">
+            <div className="absolute inset-0 pointer-events-none">
+              <img
+                src={heroNebulaImg}
+                alt=""
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                }}
+                className="w-full h-full object-cover object-center opacity-30"
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(135deg, rgba(6,8,15,0.94) 0%, rgba(11,15,26,0.84) 55%, rgba(6,8,15,0.96) 100%)',
+                }}
+              />
             </div>
-          </div>
 
-          {/* Quick Action */}
-          <div className="shrink-0 flex flex-col items-stretch sm:items-end gap-3 w-full lg:w-auto">
-            {showUnlockedVisual ? (
-              <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onTriggerInstall) {
-                      onTriggerInstall();
-                    } else {
-                      window.dispatchEvent(new CustomEvent('open-install-modal'));
-                    }
-                  }}
-                  className="w-full sm:w-auto px-5 py-3 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-bold text-xs tracking-tight flex items-center justify-center gap-2.5 shadow-lg cursor-pointer transition-colors"
-                  title={t('welcomeInstallStarTitle', 'Poner icono con estrella y círculo en la pantalla de inicio')}
-                >
-                  <div className="w-5 h-5 shrink-0">
-                    <svg viewBox="0 0 100 90" className="w-full h-full" fill="none">
-                      <path
-                        d="M 44 16 L 52 34 L 72 35 L 56.5 48 L 62 69 L 44 57.5 L 26 69 L 31.5 48 L 16 35 L 36 34 Z"
-                        fill="#0f172a"
-                      />
-                      <path
-                        d="M 12 66 C 9 53, 21 35, 45 28 C 64 22, 80 27, 84 38 C 88 49, 79 66, 55 73 C 34 79, 16 75, 12 66"
-                        stroke="#0f172a"
-                        strokeWidth="4"
-                        strokeLinecap="round"
-                      />
-                      <circle cx="73" cy="15.5" r="3" fill="#0f172a" />
-                    </svg>
-                  </div>
-                  <span>{t('welcomeInstallMobileBtn', 'Instalar en Móvil')}</span>
-                </button>
+            <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="space-y-3 max-w-3xl">
+                <span className="inline-block text-xs font-semibold text-amber-300 tracking-wide">
+                  {t('welcomePaywallKicker', 'Registro y Pasarela de Pago Segura')}
+                </span>
 
-                <button
-                  type="button"
-                  onClick={onEnterApp}
-                  className="w-full sm:w-auto px-6 py-3 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                <h1
+                  id="welcome-heading"
+                  className="text-2xl sm:text-4xl font-bold leading-tight tracking-tight text-white [text-wrap:balance]"
                 >
-                  <span>{t('welcomeBtnEnterApp', 'Acceder')}</span>
-                  <span className="material-symbols-outlined text-base">arrow_forward</span>
-                </button>
+                  {t('welcomePaywallTitle', 'Activa tu Acceso a')}{' '}
+                  <span
+                    className="italic font-semibold text-[#FFD700]"
+                    style={{ fontFamily: "'Playfair Display', serif" }}
+                  >
+                    {t('welcomeSubtitle', 'StellaWay Astroturismo')}
+                  </span>
+                </h1>
+
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
+                  {t(
+                    'welcomePaywallSubtitle',
+                    'Selecciona la prueba gratuita de 48 horas o tu suscripción mensual o anual mediante Stripe o PayPal para entrar en la aplicación.'
+                  )}
+                </p>
               </div>
-            ) : (
-              <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (onTriggerInstall) {
-                      onTriggerInstall();
-                    } else {
-                      window.dispatchEvent(new CustomEvent('open-install-modal'));
-                    }
-                  }}
-                  className="w-full sm:w-auto px-4 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-amber-200 border border-amber-300/40 font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors whitespace-nowrap"
-                  title={t('welcomeInstallStarTitle', 'Poner icono con estrella y círculo en la pantalla de inicio')}
-                >
-                  <span className="material-symbols-outlined text-base">install_mobile</span>
-                  <span>{t('welcomeInstallMobileBtn', 'Instalar en Móvil')}</span>
-                </button>
+
+              <div className="shrink-0 flex flex-col items-stretch sm:items-end gap-2.5 w-full lg:w-auto">
                 <a
                   href="#planes-pago"
-                  className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2.5 shadow-[0_0_28px_rgba(252,211,77,0.28)] cursor-pointer transition-colors text-center whitespace-nowrap"
+                  className="w-full sm:w-auto px-7 py-3.5 rounded-xl bg-amber-300 hover:bg-amber-200 text-slate-950 font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_0_28px_rgba(252,211,77,0.25)] cursor-pointer transition-colors text-center whitespace-nowrap"
                 >
                   <span className="material-symbols-outlined text-lg">lock_open</span>
-                  <span>{t('welcomeBtnUnlock', 'Desbloquear Acceso Completo')}</span>
+                  <span>{t('welcomePaywallCtaPlans', 'Elegir Plan Abajo')}</span>
                 </a>
+                <span className="text-xs text-slate-300 font-medium text-center sm:text-right">
+                  {hasAccess
+                    ? t('welcomeStatusActive', '✓ Acceso Activo Desbloqueado')
+                    : t('welcomeStatusLocked', 'Requiere activar 48h Gratis o Suscripción')}
+                </span>
               </div>
-            )}
-            <span className="text-xs text-slate-300 font-medium">
-              {showUnlockedVisual
-                ? t('welcomeStatusActive', '✓ Acceso Activo Desbloqueado')
-                : t('welcomeStatusLocked', 'Requiere activar 48h Gratis o Suscripción')}
-            </span>
-            <div className="px-3 py-2 rounded-xl bg-amber-400/15 border border-amber-300/40 text-amber-100 text-[11px] font-semibold text-left max-w-xs leading-snug flex items-start gap-2">
-              <span className="material-symbols-outlined text-amber-300 text-sm shrink-0 mt-0.5">phone_iphone</span>
-              <span>
-                {t('installIosShortNotice', 'iPhone: abre en Safari → pulsa Compartir → «Añadir a la pantalla de inicio»')}
-              </span>
             </div>
           </div>
-        </div>
-      </div>
 
       {/* ALREADY REGISTERED / DIRECT ACCESS RECOVERY BY EMAIL */}
       {!showUnlockedVisual && (
@@ -1836,63 +1632,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             </div>
           )}
         </div>
-
-        {/* 5. CANCELLATION & LEGAL UN-SUBSCRIPTION SECTION */}
-        <div
-          id="dar-de-baja-seccion"
-          className="rounded-2xl p-6 sm:p-7 bg-[#11080B]/90 border border-rose-500/35 backdrop-blur-xl space-y-4"
-        >
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
-            <div className="flex items-start gap-4">
-              <div className="w-12 h-12 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
-                <span className="material-symbols-outlined text-2xl">cancel</span>
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-xs font-semibold text-rose-300">
-                  {t('welcomeCancelSectionBadge', 'Derecho de desistimiento y baja directa')}
-                </p>
-                <h3 className="text-lg sm:text-xl font-bold text-white tracking-tight">
-                  {t('welcomeCancelSectionTitle', 'Dar de baja la suscripción o prueba gratuita')}
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-2xl">
-                  {t(
-                    'welcomeCancelSectionDesc',
-                    'Conforme a la normativa legal de protección de consumidores y usuarios (Real Decreto Legislativo 1/2007 y Directiva UE), puedes tramitar la baja o cancelación de la renovación de cualquier suscripción o prueba en cualquier momento de forma gratuita, inmediata y sin penalización.'
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="shrink-0 w-full md:w-auto">
-              <button
-                type="button"
-                onClick={() => setShowCancelModal(true)}
-                className="w-full md:w-auto px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span className="material-symbols-outlined text-lg">cancel</span>
-                <span>{t('welcomeCancelBtn', 'Dar de baja la suscripción')}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
-            <span className="flex items-center gap-1.5 font-medium">
-              <span className="material-symbols-outlined text-sm text-rose-400">verified</span>
-              {t('welcomeCancelLegal', 'Baja inmediata sin permanencia ni cobros futuros')}
-            </span>
-            <div className="flex items-center gap-3 font-semibold">
-              <a
-                href={withStripeLocale('https://billing.stripe.com/', language)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sky-300 hover:text-white underline underline-offset-4"
-              >
-                {t('welcomeStripePortalLink', 'Portal Clientes Stripe')}
-              </a>
-            </div>
-          </div>
-        </div>
       </div>
+        </>
+      )}
 
       {/* Subscription Cancellation Modal */}
       <SubscriptionCancellationModal

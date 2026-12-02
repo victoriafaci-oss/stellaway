@@ -615,36 +615,6 @@ export const LandingPageV2: React.FC<LandingPageV2Props> = ({
                 →
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (onOpenInstall) {
-                  onOpenInstall();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-install-modal'));
-                }
-              }}
-              className="text-xs font-semibold text-amber-200/85 hover:text-amber-200 flex items-center gap-1.5 transition-colors cursor-pointer underline underline-offset-4"
-            >
-              <span className="material-symbols-outlined text-sm">install_mobile</span>
-              <span>{t('installHeroLink', 'Cómo poner el icono en tu iPhone o Android')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (onOpenInstall) {
-                  onOpenInstall();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-install-modal'));
-                }
-              }}
-              className="px-3.5 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/20 border border-amber-300/40 text-amber-100 text-[11px] sm:text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer text-center max-w-md"
-            >
-              <span className="material-symbols-outlined text-amber-300 text-sm shrink-0">phone_iphone</span>
-              <span>
-                {t('installIosShortNotice', 'iPhone: abre en Safari → pulsa Compartir → «Añadir a la pantalla de inicio»')}
-              </span>
-            </button>
           </div>
 
           {/* 3 Separate Cards: Eclipse 2027 (with Solar Eclipse Image & Real Countdown), Integrated Searchers, Night Vision */}

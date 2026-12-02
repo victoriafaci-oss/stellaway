@@ -1163,6 +1163,26 @@ export const ModalsContainer: React.FC<ModalsContainerProps> = ({
               </div>
               <span className="material-symbols-outlined text-[#594A70] group-hover:text-[#24153F] text-base shrink-0">arrow_forward</span>
             </button>
+
+            {/* 8. Dar de baja suscripción (visible directamente en el menú de tres rayas) */}
+            <button
+              type="button"
+              onClick={() => setShowCancelModal(true)}
+              className="p-3 rounded-2xl bg-white/50 hover:bg-rose-50 border border-[#E6CA65]/70 hover:border-rose-300 shadow-sm transition-all flex items-center gap-3 text-left group cursor-pointer w-full"
+            >
+              <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 border border-rose-200 group-hover:scale-105 transition-transform">
+                <span className="material-symbols-outlined text-lg">cancel</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-xs font-extrabold text-[#120D1C] group-hover:text-rose-900 transition-colors font-['Plus_Jakarta_Sans'] truncate">
+                  {t('mcQuickCancelTitle', 'Dar de baja suscripción')}
+                </h3>
+                <p className="text-[11px] text-[#594A70] font-semibold truncate">
+                  {t('mcQuickCancelDesc', 'Cancelar renovación cuando quieras, sin permanencia')}
+                </p>
+              </div>
+              <span className="material-symbols-outlined text-[#594A70] group-hover:text-rose-700 text-base shrink-0">arrow_forward</span>
+            </button>
           </div>
         </div>
       )}

@@ -379,13 +379,20 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
           )}
 
           <h3 className="font-['Cinzel',serif] text-xl sm:text-2xl font-black text-white tracking-wide">
-            {t('installTitleMain', 'Instalar StellaWay en tu Móvil')}
+            {isAfterPayment
+              ? `${t('postRegTitle', 'Bienvenido a')} StellaWay`
+              : t('installTitleMain', 'Instalar StellaWay en tu Móvil')}
           </h3>
           <p className="text-xs sm:text-sm text-white/75 mt-1 leading-relaxed max-w-sm mx-auto">
-            {t(
-              'installSubtitle',
-              'Añade el icono con la estrella dorada a la pantalla de tu teléfono para entrar con 1 solo toque, a pantalla completa y sin barras de navegación.'
-            )}
+            {isAfterPayment
+              ? t(
+                  'postRegInstallSub',
+                  'Añade StellaWay a la pantalla de inicio de tu teléfono para abrirla en un toque, a pantalla completa y sin barras del navegador.'
+                )
+              : t(
+                  'installSubtitle',
+                  'Añade el icono con la estrella dorada a la pantalla de tu teléfono para entrar con 1 solo toque, a pantalla completa y sin barras de navegación.'
+                )}
           </p>
         </div>
 
@@ -765,6 +772,18 @@ export const InstallPromptModal: React.FC<InstallPromptModalProps> = ({
           <span>{t('installStartBtn', 'Continuar a StellaWay')}</span>
           <span className="material-symbols-outlined text-base">arrow_forward</span>
         </button>
+
+        {isAfterPayment && (
+          <div className="mt-3 p-3 rounded-2xl bg-white/5 border border-white/10 text-left flex items-start gap-2 text-[11px] text-white/70 leading-relaxed">
+            <span className="material-symbols-outlined text-white/60 text-sm shrink-0 mt-0.5">info</span>
+            <span>
+              {t(
+                'postRegCancelNoticeBody',
+                'Dentro de la app, abriendo el menú de tres rayas (☰) situado arriba a la izquierda, tienes en todo momento la opción de dar de baja tu suscripción cuando quieras, de forma gratuita, inmediata y sin permanencia.'
+              )}
+            </span>
+          </div>
+        )}
 
         <p className="text-[10px] text-white/40 text-center mt-3">
           {t('installFooterHint', 'Puedes volver a abrir este instalador en cualquier momento desde el menú lateral o desde tu Perfil.')}

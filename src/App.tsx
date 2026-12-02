@@ -108,8 +108,8 @@ export default function App() {
         return hasAppAccess() ? 'dashboard' : 'welcome';
       }
 
-      if (shouldSkipLanding()) {
-        return hasAppAccess() ? 'dashboard' : 'welcome';
+      if (shouldSkipLanding() && hasAppAccess()) {
+        return 'dashboard';
       }
     }
     return 'landing';
@@ -155,8 +155,11 @@ export default function App() {
   });
   const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
   const [isAfterPayment, setIsAfterPayment] = useState<boolean>(false);
+  const [showPostRegisterWelcome, setShowPostRegisterWelcome] = useState<boolean>(false);
   const [previewPostRegisterModal, setPreviewPostRegisterModal] = useState<boolean>(false);
   const [, setStudioVersionTick] = useState<number>(0);
+  const manualLandingRef = React.useRef<boolean>(false);
+  const postRegisterWelcomeRef = React.useRef<boolean>(false);
   const [activePlanId, setActivePlanId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -181,10 +184,9 @@ export default function App() {
       setDeferredInstallPrompt(null);
       markAppInstalled();
       const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('view') !== 'landing') {
-        const nextTab: ActiveTab = hasAppAccess() ? 'dashboard' : 'welcome';
-        setActiveTab((prev) => (prev === 'landing' ? nextTab : prev));
-        setTabHistory((prev) => (prev.length === 1 && prev[0] === 'landing' ? [nextTab] : prev));
+      if (urlParams.get('view') !== 'landing' && hasAppAccess()) {
+        setActiveTab((prev) => (prev === 'landing' ? 'dashboard' : prev));
+        setTabHistory((prev) => (prev.length === 1 && prev[0] === 'landing' ? ['dashboard'] : prev));
       }
     };
     const standaloneMedia = window.matchMedia?.('(display-mode: standalone)');
@@ -192,10 +194,9 @@ export default function App() {
       if (e.matches) {
         markAppInstalled();
         const urlParams = new URLSearchParams(window.location.search);
-        if (urlParams.get('view') !== 'landing') {
-          const nextTab: ActiveTab = hasAppAccess() ? 'dashboard' : 'welcome';
-          setActiveTab((prev) => (prev === 'landing' ? nextTab : prev));
-          setTabHistory((prev) => (prev.length === 1 && prev[0] === 'landing' ? [nextTab] : prev));
+        if (urlParams.get('view') !== 'landing' && hasAppAccess()) {
+          setActiveTab((prev) => (prev === 'landing' ? 'dashboard' : prev));
+          setTabHistory((prev) => (prev.length === 1 && prev[0] === 'landing' ? ['dashboard'] : prev));
         }
       }
     };
@@ -237,6 +238,9 @@ export default function App() {
         const isTrial = params.planId === 'free2days' || params.planId === 'trial_48h';
         const trialExpiresAt = isTrial ? Date.now() + 48 * 3600 * 1000 : undefined;
 
+        postRegisterWelcomeRef.current = true;
+        setShowPostRegisterWelcome(true);
+
         persistAppAccess({
           planId: params.planId,
           email: params.email,
@@ -257,10 +261,11 @@ export default function App() {
           }).catch(() => {});
         }
 
-        setActiveTab('dashboard');
-        setTabHistory(['dashboard']);
+        setActiveTab('welcome');
+        setTabHistory(['welcome']);
         setIsAfterPayment(true);
-        setShowInstallModal(true);
+        setShowInstallModal(false);
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       };
 
       const isFromStripeReferrer =
@@ -521,6 +526,8 @@ export default function App() {
         if (urlParams.get('view') === 'landing') return;
       }
       if (isV2OpenMode()) return;
+      if (postRegisterWelcomeRef.current) return;
+      if (manualLandingRef.current && activeTab === 'landing') return;
       if (
         hasRegisteredAccess() &&
         (activeTab === 'welcome' || activeTab === 'landing')
@@ -541,9 +548,8 @@ export default function App() {
       } else if (mode === 'v1') {
         setPreviewPostRegisterModal(false);
         if (!hasRegisteredAccess() && activeTab !== 'landing' && activeTab !== 'welcome') {
-          const v1Tab: ActiveTab = shouldSkipLanding() ? 'welcome' : 'landing';
-          setActiveTab(v1Tab);
-          setTabHistory([v1Tab]);
+          setActiveTab('landing');
+          setTabHistory(['landing']);
         }
       }
     };
@@ -561,6 +567,8 @@ export default function App() {
   // If Firebase profile restores active subscription on a fresh install/re-download, enter dashboard directly
   useEffect(() => {
     if (!userProfileData || isV2OpenMode()) return;
+    if (postRegisterWelcomeRef.current) return;
+    if (manualLandingRef.current && activeTab === 'landing') return;
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('view') === 'landing') return;
@@ -575,19 +583,42 @@ export default function App() {
     }
   }, [userProfileData, activeTab]);
 
+  const openPostRegisterWelcome = (planId?: string) => {
+    postRegisterWelcomeRef.current = true;
+    setShowPostRegisterWelcome(true);
+    setIsAfterPayment(true);
+    if (planId) {
+      setActivePlanId(planId);
+    }
+    setActiveTab('welcome');
+    setTabHistory(['welcome']);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    }
+  };
+
   const navigateTo = (newTab: ActiveTab) => {
     // If navigating to landing, always allow
     if (newTab === 'landing') {
+      postRegisterWelcomeRef.current = false;
+      setShowPostRegisterWelcome(false);
+      manualLandingRef.current = true;
       setTabHistory(['landing']);
       setActiveTab('landing');
       return;
+    }
+    manualLandingRef.current = false;
+
+    if (newTab !== 'welcome') {
+      postRegisterWelcomeRef.current = false;
+      setShowPostRegisterWelcome(false);
     }
 
     // Check subscription / trial / preview access status
     const hasAccess = hasAppAccess();
 
-    // Once subscribed/trial active, user never sees welcome/paywall page again (in V2 they can inspect it)
-    if (!isV2OpenMode() && hasAccess && newTab === 'welcome') {
+    // Once subscribed/trial active, user never sees welcome/paywall page again (unless viewing post-register welcome or V2)
+    if (!isV2OpenMode() && hasAccess && newTab === 'welcome' && !postRegisterWelcomeRef.current) {
       setActiveTab('dashboard');
       setTabHistory(['dashboard']);
       return;
@@ -613,6 +644,8 @@ export default function App() {
         setActiveTab('landing');
         setTabHistory(['landing']);
       } else if (hasAppAccess()) {
+        postRegisterWelcomeRef.current = false;
+        setShowPostRegisterWelcome(false);
         setActiveTab('dashboard');
         setTabHistory(['dashboard']);
       } else {
@@ -780,7 +813,12 @@ export default function App() {
             onEnterApp={() => navigateTo('dashboard')}
             onNavigateTab={(tab) => navigateTo(tab)}
             nightVision={nightVision}
-            onTriggerInstall={() => setShowInstallModal(true)}
+            onTriggerInstall={() => {
+              setIsAfterPayment(true);
+              setShowInstallModal(true);
+            }}
+            showPostRegisterWelcome={showPostRegisterWelcome}
+            onPostRegisterWelcome={openPostRegisterWelcome}
           />
         )}
 
