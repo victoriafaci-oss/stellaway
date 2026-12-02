@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../context/LanguageContext';
-import { isPwaShortcutLaunch } from '../lib/previewAccess';
+import { isAppInstalledOnDevice, isPwaShortcutLaunch } from '../lib/previewAccess';
+import { getDeferredInstallPrompt, isStandaloneMode, triggerNativeInstall } from '../lib/pwaInstall';
 import eclipseImg from '../assets/images/eclipse_total_2026_1787656886887.jpg';
 
 interface DashboardViewProps {
@@ -31,26 +32,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   openModal,
 }) => {
   const { t } = useLanguage();
+  const [hasLivePrompt, setHasLivePrompt] = useState<boolean>(() => Boolean(getDeferredInstallPrompt()));
+  const [installBarDismissed, setInstallBarDismissed] = useState<boolean>(() => {
+    try {
+      return typeof window !== 'undefined' && window.sessionStorage.getItem('stellaway_dash_install_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [showMobileInstallBar, setShowMobileInstallBar] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
-    return !isPwaShortcutLaunch();
+    if (isStandaloneMode() || isPwaShortcutLaunch()) return false;
+    return Boolean(getDeferredInstallPrompt()) || !isAppInstalledOnDevice();
   });
   // Real dynamic countdown to August 2, 2027 10:10 UTC (The Great Eclipse of the Century)
   const [timeLeft, setTimeLeft] = useState({ days: 342, hours: 14, minutes: 22, seconds: 45 });
 
   useEffect(() => {
     const syncInstalled = () => {
-      if (isPwaShortcutLaunch()) {
+      const promptReady = Boolean(getDeferredInstallPrompt());
+      setHasLivePrompt(promptReady);
+      if (isStandaloneMode() || isPwaShortcutLaunch()) {
         setShowMobileInstallBar(false);
+      } else if (promptReady || !isAppInstalledOnDevice()) {
+        setShowMobileInstallBar(true);
       }
     };
     const handleAppInstalled = () => {
+      setHasLivePrompt(false);
       setShowMobileInstallBar(false);
     };
     window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('beforeinstallprompt', syncInstalled);
     window.addEventListener('stellaway-install-prompt-ready', syncInstalled);
     return () => {
       window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('beforeinstallprompt', syncInstalled);
       window.removeEventListener('stellaway-install-prompt-ready', syncInstalled);
     };
   }, []);
@@ -77,9 +94,70 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   }, []);
 
   return (
-    <div className="flex-grow pt-4 md:pt-6 px-4 md:px-8 max-w-7xl mx-auto w-full flex flex-col gap-8 md:gap-12 pb-28 md:pb-16">
+    <div className="flex-grow pt-4 md:pt-6 px-4 md:px-8 max-w-7xl mx-auto w-full flex flex-col gap-6 md:gap-10 pb-28 md:pb-16">
+      {/* Top 1-Tap Mobile Shortcut Card (visible right away when opened in browser, hidden inside PWA app) */}
+      {showMobileInstallBar && !installBarDismissed && (
+        <section className="max-w-6xl mx-auto w-full">
+          <div className="relative rounded-2xl border border-[#FEE685]/55 bg-gradient-to-r from-[#24153F]/95 via-[#1B1030]/95 to-[#24153F]/95 backdrop-blur-md p-3.5 sm:p-4 pr-10 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xl">
+            <button
+              type="button"
+              onClick={() => {
+                setInstallBarDismissed(true);
+                try {
+                  window.sessionStorage.setItem('stellaway_dash_install_dismissed', '1');
+                } catch {
+                  // Ignore
+                }
+              }}
+              aria-label={t('landingLegalCloseBtn', 'Cerrar')}
+              className="absolute top-2.5 right-2.5 w-7 h-7 rounded-full bg-white/10 hover:bg-white/20 text-white/70 hover:text-white flex items-center justify-center cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-sm">close</span>
+            </button>
+            <div className="flex items-center gap-3 text-left w-full sm:w-auto">
+              <div className="w-10 h-10 rounded-xl bg-[#FEE685]/15 border border-[#FEE685]/50 text-[#FEE685] flex items-center justify-center shrink-0">
+                <span className="material-symbols-outlined text-xl">add_to_home_screen</span>
+              </div>
+              <div>
+                <h4 className="text-sm font-extrabold text-white">
+                  {t('installTitleMain', 'Instalar StellaWay en tu Móvil')}
+                </h4>
+                <p className="text-xs text-slate-300 leading-snug">
+                  {t('installDashCardDesc', 'Pon el icono dorado en la pantalla de tu móvil para entrar directo con 1 toque.')}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                if (getDeferredInstallPrompt()) {
+                  const res = await triggerNativeInstall();
+                  if (res === 'installed') {
+                    setShowMobileInstallBar(false);
+                    return;
+                  }
+                }
+                if (onTriggerInstall) {
+                  onTriggerInstall();
+                } else {
+                  window.dispatchEvent(new CustomEvent('open-install-modal'));
+                }
+              }}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FEE685] to-[#E5B54F] hover:brightness-110 text-[#120D1C] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shrink-0 shadow-md"
+            >
+              <span className="material-symbols-outlined text-base">add_to_home_screen</span>
+              <span>
+                {hasLivePrompt
+                  ? t('installButtonDirectAndroid', 'Poner Acceso Directo en mi Pantalla')
+                  : t('installButtonNative', 'Instalar Icono en Pantalla')}
+              </span>
+            </button>
+          </div>
+        </section>
+      )}
+
       {/* Hero: Eclipse Countdown Timer */}
-      <section className="flex flex-col items-center justify-center text-center pt-2 md:pt-4">
+      <section className="flex flex-col items-center justify-center text-center pt-1 md:pt-2">
         <div className="mb-5 md:mb-7 flex flex-col items-center gap-2.5">
           <span className="font-['JetBrains_Mono'] text-xs md:text-sm text-[#FFD700] uppercase tracking-[0.2em] font-bold drop-shadow-[0_0_10px_rgba(255,215,0,0.5)]">
             {t('grandEclipse', 'Gran Eclipse Solar Total 2027')}
@@ -284,40 +362,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </section>
 
-      {/* In-App Direct 1-Tap Mobile Shortcut Card (hidden once running from PWA icon) */}
-      {showMobileInstallBar && (
-        <section className="max-w-6xl mx-auto w-full">
-          <div className="rounded-2xl border border-[#FEE685]/45 bg-[#1B1030]/90 backdrop-blur-md p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3.5 shadow-xl">
-            <div className="flex items-center gap-3 text-left">
-              <div className="w-10 h-10 rounded-xl bg-[#FEE685]/15 border border-[#FEE685]/50 text-[#FEE685] flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-xl">install_mobile</span>
-              </div>
-              <div>
-                <h4 className="text-sm font-extrabold text-white">
-                  {t('installTitleMain', 'Instalar StellaWay en tu Móvil')}
-                </h4>
-                <p className="text-xs text-slate-300 leading-snug">
-                  {t('installDashCardDesc', 'Pon el icono dorado en la pantalla de tu móvil para entrar directo con 1 toque.')}
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (onTriggerInstall) {
-                  onTriggerInstall();
-                } else {
-                  window.dispatchEvent(new CustomEvent('open-install-modal'));
-                }
-              }}
-              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#FEE685] to-[#E5B54F] hover:brightness-110 text-[#120D1C] font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer shrink-0 shadow-md"
-            >
-              <span className="material-symbols-outlined text-base">add_to_home_screen</span>
-              <span>{t('installButtonNative', 'Instalar Icono en Pantalla')}</span>
-            </button>
-          </div>
-        </section>
-      )}
     </div>
   );
 };

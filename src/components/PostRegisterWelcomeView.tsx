@@ -4,7 +4,6 @@ import { getLocalizedPlanName } from '../lib/i18nHelpers';
 import { markAppInstalled } from '../lib/previewAccess';
 import {
   getDeferredInstallPrompt,
-  isChromeAndroidBrowser,
   isIOSDevice,
   isRestrictedAndroidWebView,
   isStandaloneMode,
@@ -129,15 +128,18 @@ export const PostRegisterWelcomeView: React.FC<PostRegisterWelcomeViewProps> = (
     };
   }, []);
 
+  const [installUnavailableHint, setInstallUnavailableHint] = useState(false);
+
   const handleNativeInstall = async () => {
     const result = await triggerNativeInstall();
     setLivePrompt(getDeferredInstallPrompt());
     if (result === 'installed') {
       setInstallSuccess(true);
+      setInstallUnavailableHint(false);
       return;
     }
-    if (result === 'unavailable' && onTriggerInstall) {
-      onTriggerInstall();
+    if (result === 'unavailable') {
+      setInstallUnavailableHint(true);
     }
   };
 
@@ -317,87 +319,85 @@ export const PostRegisterWelcomeView: React.FC<PostRegisterWelcomeViewProps> = (
                 <span className="material-symbols-outlined text-xl">add_to_home_screen</span>
                 <span>{t('installButtonDirectAndroid', 'Poner Acceso Directo en mi Pantalla')}</span>
               </button>
-            ) : isAndroidInApp ? (
-              <div className="p-4 rounded-2xl bg-sky-500/15 border border-sky-400/50 space-y-3 text-left">
-                <p className="text-xs font-bold text-sky-200">
-                  {t('installAndroidInAppTitle', 'Estás dentro del navegador interno de otra app')}
-                </p>
-                <p className="text-xs text-slate-200 leading-relaxed">
-                  {t(
-                    'installAndroidWebViewDesc',
-                    'Has abierto StellaWay desde dentro de otra aplicación (WhatsApp, Instagram o buscador), y Android bloquea los accesos directos desde ventanas internas. Pulsa abajo para abrir en Chrome y añadir el icono en 1 toque:'
-                  )}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={handleOpenInSystemBrowser}
-                    disabled={openingBrowser}
-                    className="flex-1 min-w-[200px] py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FEE685] via-[#F0DEAA] to-[#E5B54F] text-[#120822] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
-                  >
-                    <span className="material-symbols-outlined text-lg">open_in_browser</span>
-                    <span>
-                      {openingBrowser
-                        ? t('installOpeningChromeBtn', 'Abriendo en Chrome...')
-                        : t('installOpenChromeBtn', 'Abrir en Chrome e Instalar Icono')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCopyAppUrl}
-                    className="py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-sm">{copiedLink ? 'check' : 'content_copy'}</span>
-                    <span>{copiedLink ? t('installIosCopiedShort', '¡Copiado!') : t('installIosCopyBtn', 'Copiar enlace')}</span>
-                  </button>
-                </div>
-              </div>
             ) : (
-              <div className="p-4 rounded-2xl bg-[#06080F] border border-amber-300/35 text-xs text-slate-200 space-y-3 text-left">
-                <div className="text-xs font-bold text-[#F0DEAA] uppercase tracking-wider flex items-center gap-1.5">
-                  <span className="material-symbols-outlined text-base">install_mobile</span>
-                  <span>{t('installAndroidTitle', 'En tu teléfono (Chrome o navegador):')}</span>
-                </div>
-                <ol className="space-y-2 text-xs sm:text-sm text-slate-200">
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/20 text-[#F0DEAA] font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">1</span>
-                    <span>{t('installAndroidStep1', 'Toca los tres puntos ⋮ arriba a la derecha de tu navegador')}</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/20 text-[#F0DEAA] font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">2</span>
-                    <span>{t('installAndroidStep2', 'Selecciona «Instalar aplicación» o «Añadir a pantalla de inicio»')}</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/20 text-[#F0DEAA] font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</span>
-                    <span>{t('installAndroidStep3', 'Confirma pulsando «Instalar» y verás la estrella dorada en tu pantalla')}</span>
-                  </li>
-                </ol>
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {!isChromeAndroidBrowser() && (
+              <>
+                {isAndroidInApp && (
+                  <div className="p-4 rounded-2xl bg-sky-500/15 border border-sky-400/50 space-y-3 text-left">
+                    <p className="text-xs font-bold text-sky-200">
+                      {t('installAndroidInAppTitle', 'Estás dentro del navegador interno de otra app')}
+                    </p>
+                    <p className="text-xs text-slate-200 leading-relaxed">
+                      {t(
+                        'installAndroidWebViewDesc',
+                        'Has abierto StellaWay desde dentro de otra aplicación (WhatsApp, Instagram o buscador), y Android bloquea los accesos directos desde ventanas internas. Pulsa abajo para abrirla en el navegador de tu teléfono:'
+                      )}
+                    </p>
                     <button
                       type="button"
                       onClick={handleOpenInSystemBrowser}
                       disabled={openingBrowser}
-                      className="flex-1 min-w-[160px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#FEE685] via-[#F0DEAA] to-[#E5B54F] text-[#120822] font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-[#FEE685] via-[#F0DEAA] to-[#E5B54F] text-[#120822] font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg hover:brightness-105 cursor-pointer disabled:opacity-60"
                     >
-                      <span className="material-symbols-outlined text-sm">open_in_browser</span>
+                      <span className="material-symbols-outlined text-lg">open_in_browser</span>
                       <span>
                         {openingBrowser
-                          ? t('installOpeningChromeBtn', 'Abriendo en Chrome...')
-                          : t('installOpenChromeBtn', 'Abrir en Chrome e Instalar Icono')}
+                          ? t('installOpeningChromeBtn', 'Abriendo en el navegador...')
+                          : t('installOpenChromeBtn', 'Abrir en el Navegador del Teléfono')}
                       </span>
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleCopyAppUrl}
-                    className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-sm">{copiedLink ? 'check' : 'content_copy'}</span>
-                    <span>{copiedLink ? t('installIosCopiedShort', '¡Copiado!') : t('installIosCopyBtn', 'Copiar enlace')}</span>
-                  </button>
+                  </div>
+                )}
+
+                <div className="p-4 rounded-2xl bg-[#06080F] border border-amber-300/35 text-xs text-slate-200 space-y-3 text-left">
+                  <div className="text-xs font-bold text-[#F0DEAA] uppercase tracking-wider flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-base">install_mobile</span>
+                    <span>{t('installAndroidTitle', 'Añadir acceso directo en tu Android:')}</span>
+                  </div>
+                  <p className="text-[11px] text-amber-200/95 leading-relaxed">
+                    {installUnavailableHint
+                      ? t(
+                          'installManualHintAndroid',
+                          'Tu navegador bloqueó la ventana automática (puede ocurrir si ya cancelaste o instalaste antes esta web). Añádela desde el menú superior del navegador:'
+                        )
+                      : t(
+                          'installAndroidAutoNote',
+                          'Si Android no muestra el aviso automático (por ejemplo si ya la instalaste o cerraste el aviso antes), puedes añadirla en 2 toques desde el menú de tu navegador:'
+                        )}
+                  </p>
+                  <ol className="space-y-2 text-xs sm:text-sm text-slate-200">
+                    <li className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/20 text-[#F0DEAA] font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">1</span>
+                      <span>{t('installAndroidStep1', 'Toca el menú ⋮ (arriba o abajo a la derecha de tu navegador)')}</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/20 text-[#F0DEAA] font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">2</span>
+                      <span>{t('installAndroidStep2', 'Pulsa «Instalar aplicación» o «Añadir a pantalla de inicio»')}</span>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <span className="w-5 h-5 rounded-full bg-[#F0DEAA]/20 text-[#F0DEAA] font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">3</span>
+                      <span>{t('installAndroidStep3', 'Confirma pulsando «Instalar» y verás la estrella dorada en tu pantalla')}</span>
+                    </li>
+                  </ol>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleNativeInstall}
+                      className="flex-1 min-w-[160px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-[#FEE685] via-[#F0DEAA] to-[#E5B54F] text-[#120822] font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">add_to_home_screen</span>
+                      <span>{t('installRetryDirectBtn', 'Reintentar Instalación Directa')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCopyAppUrl}
+                      className="py-2.5 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-sm">{copiedLink ? 'check' : 'content_copy'}</span>
+                      <span>{copiedLink ? t('installIosCopiedShort', '¡Copiado!') : t('installIosCopyBtn', 'Copiar enlace')}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </>
             )}
 
             <div className="text-center">

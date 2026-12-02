@@ -1,34 +1,59 @@
 const CACHE_NAME = 'stellaway-__BUILD_ID__';
 const STATIC_ASSETS = [
   '/',
-  '/?source=pwa',
   '/index.html',
   '/manifest.json',
   '/icon.svg',
   '/apple-touch-icon.png',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png'
+  '/pwa-maskable-512x512.png',
 ];
 
-// Install event - fetch fresh copies (bypassing HTTP cache) and precache app shell
+function cloneCleanResponse(response) {
+  if (!response.redirected) {
+    return Promise.resolve(response);
+  }
+  return response.arrayBuffer().then(
+    (buffer) =>
+      new Response(buffer, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: response.headers,
+      })
+  );
+}
+
+// Install event - precache shell & icons cleanly without storing redirected responses
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return Promise.all(
-        STATIC_ASSETS.map((url) =>
-          fetch(new Request(url, { cache: 'reload' }))
-            .then((response) => {
-              if (response && response.ok) {
-                return cache.put(url, response);
+    caches
+      .open(CACHE_NAME)
+      .then((cache) =>
+        Promise.all(
+          STATIC_ASSETS.map(async (url) => {
+            try {
+              const response = await fetch(
+                new Request(url, { cache: 'reload', credentials: 'same-origin' })
+              );
+              if (!response || !response.ok) return;
+              const contentType = response.headers.get('content-type') || '';
+              if (url === '/manifest.json' && !contentType.includes('json')) {
+                return;
               }
-            })
-            .catch(() => undefined)
+              if (url.endsWith('.png') && !contentType.includes('image/')) {
+                return;
+              }
+              const cleanResponse = await cloneCleanResponse(response);
+              await cache.put(url, cleanResponse);
+            } catch {
+              // Keep install resilient if an asset is temporarily unreachable
+            }
+          })
         )
-      );
-    })
+      )
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 // Allow client to trigger immediate activation
@@ -38,31 +63,37 @@ self.addEventListener('message', (event) => {
   }
 });
 
-// Activate event - cleanup all previous deployment caches and take control immediately
+// Activate event - cleanup previous deployment caches and take control immediately
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            return caches.delete(key);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (key !== CACHE_NAME) {
+              return caches.delete(key);
+            }
+            return undefined;
+          })
+        )
+      )
+      .then(() => self.clients.claim())
   );
 });
 
-// Fetch event - Always network-fresh for HTML/manifest/version; offline fallback to cache
+// Fetch event - preserve navigation mode, validate manifest JSON, and serve offline fallback cleanly
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests and skip chrome-extension/non-http
   if (event.request.method !== 'GET' || !event.request.url.startsWith('http')) {
     return;
   }
 
   const requestUrl = new URL(event.request.url);
+  if (requestUrl.origin !== self.location.origin) {
+    return;
+  }
 
-  // Bypass Vite dev/HMR endpoints so SW works cleanly in dev & preview environments
+  // Bypass Vite dev/HMR endpoints
   if (
     requestUrl.pathname.startsWith('/@') ||
     requestUrl.pathname.startsWith('/src/') ||
@@ -71,7 +102,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never intercept or cache live version checks
+  // Never cache live version checks
   if (requestUrl.pathname === '/version.json') {
     event.respondWith(fetch(event.request.url, { cache: 'no-store' }));
     return;
@@ -79,65 +110,96 @@ self.addEventListener('fetch', (event) => {
 
   // API calls: network first, optional cache fallback when offline
   if (requestUrl.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+    return;
+  }
+
+  // Web App Manifest: always fetch fresh JSON with credentials, cache valid JSON only
+  if (requestUrl.pathname === '/manifest.json') {
     event.respondWith(
-      fetch(event.request).catch(() => caches.match(event.request))
+      fetch('/manifest.json', { cache: 'no-store', credentials: 'include' })
+        .then(async (networkResponse) => {
+          const contentType = networkResponse.headers.get('content-type') || '';
+          if (
+            networkResponse &&
+            networkResponse.status === 200 &&
+            contentType.includes('json') &&
+            !networkResponse.redirected
+          ) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('/manifest.json', copy));
+          }
+          return cloneCleanResponse(networkResponse);
+        })
+        .catch(() =>
+          caches.match('/manifest.json').then((cached) => cached || new Response('', { status: 503 }))
+        )
     );
     return;
   }
 
-  // Navigation requests (HTML shell), manifest.json, and sw.js must always hit network fresh (no-store)
-  const isAppShellFile =
+  // Navigation requests & root HTML shell
+  const isNavigationOrShell =
     event.request.mode === 'navigate' ||
     requestUrl.pathname === '/' ||
-    requestUrl.pathname === '/index.html' ||
-    requestUrl.pathname === '/manifest.json';
+    requestUrl.pathname === '/index.html';
 
-  if (isAppShellFile) {
+  if (isNavigationOrShell) {
     event.respondWith(
-      fetch(event.request.url, { cache: 'no-store', credentials: 'same-origin' })
+      fetch(event.request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-            const responseToCache = networkResponse.clone();
+          if (
+            networkResponse &&
+            networkResponse.status === 200 &&
+            networkResponse.type === 'basic' &&
+            !networkResponse.redirected
+          ) {
+            const copy = networkResponse.clone();
+            const rootCopy = requestUrl.pathname === '/' ? networkResponse.clone() : null;
             caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseToCache);
+              cache.put(event.request, copy);
+              if (rootCopy) {
+                cache.put('/', rootCopy);
+              }
             });
           }
-          if (event.request.mode === 'navigate' && networkResponse && networkResponse.redirected) {
-            return new Response(networkResponse.body, {
-              status: networkResponse.status,
-              statusText: networkResponse.statusText,
-              headers: networkResponse.headers,
-            });
-          }
-          return networkResponse;
+          return cloneCleanResponse(networkResponse);
         })
-        .catch(() => {
-          return caches.match(event.request).then((cachedResponse) => {
+        .catch(() =>
+          caches.match(event.request).then((cachedResponse) => {
             if (cachedResponse) return cachedResponse;
-            if (event.request.mode === 'navigate' || requestUrl.pathname === '/') {
-              return caches.match('/index.html').then((indexFallback) => indexFallback || caches.match('/'));
-            }
-            return new Response('', { status: 503, statusText: 'Offline' });
-          });
-        })
+            return caches
+              .match('/index.html')
+              .then((indexFallback) => indexFallback || caches.match('/'))
+              .then((fallback) => fallback || new Response('', { status: 503, statusText: 'Offline' }));
+          })
+        )
     );
     return;
   }
 
-  // Static assets (JS/CSS bundles with hashes, images, fonts): Network first with cache fallback
+  // Static assets (JS/CSS bundles, icons, images): Network first with cache fallback
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
         const contentType = networkResponse.headers.get('content-type') || '';
         const isHtmlResponse = contentType.includes('text/html');
-        if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic' && !isHtmlResponse) {
-          const responseToCache = networkResponse.clone();
+        if (
+          networkResponse &&
+          networkResponse.status === 200 &&
+          networkResponse.type === 'basic' &&
+          !networkResponse.redirected &&
+          !isHtmlResponse
+        ) {
+          const copy = networkResponse.clone();
           caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache);
+            cache.put(event.request, copy);
           });
         }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() =>
+        caches.match(event.request).then((cached) => cached || caches.match(requestUrl.pathname))
+      )
   );
 });

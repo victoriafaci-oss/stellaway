@@ -3,7 +3,7 @@
   "name": "StellaWay Astroturismo",
   "short_name": "StellaWay",
   "description": "Tu portal astronómico Starlight, telemetría y mapas de cielo oscuro",
-  "start_url": "/?source=pwa",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "prefer_related_applications": false,
@@ -28,12 +28,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
-    },
-    {
-      "src": "/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
     }
   ]
 }

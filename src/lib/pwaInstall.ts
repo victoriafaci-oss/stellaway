@@ -153,6 +153,6 @@ export async function openInSystemAndroidBrowser(): Promise<void> {
   const isHttps = window.location.protocol === 'https:';
   const scheme = isHttps ? 'https' : 'http';
   const fallbackUrl = encodeURIComponent(`${scheme}://${host}${targetPath}`);
-  const intentUrl = `intent://${host}${targetPath}#Intent;scheme=${scheme};package=com.android.chrome;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${fallbackUrl};end`;
+  const intentUrl = `intent://${host}${targetPath}#Intent;scheme=${scheme};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${fallbackUrl};end`;
   window.location.href = intentUrl;
 }

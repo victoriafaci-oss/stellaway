@@ -27,32 +27,6 @@ if (typeof window !== 'undefined') {
   });
 
   if ('serviceWorker' in navigator) {
-    let hadController = Boolean(navigator.serviceWorker.controller);
-    let isRefreshing = false;
-
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      // Never force-reload on first-time SW claim (it wipes beforeinstallprompt and interrupts return flows)
-      if (!hadController) {
-        hadController = true;
-        return;
-      }
-      if (isRefreshing) return;
-
-      const search = window.location.search || '';
-      if (/[?&](pago|session_id|paypal|handoff)=/i.test(search)) {
-        return;
-      }
-
-      try {
-        if (sessionStorage.getItem('stellaway_sw_reloaded') === '1') return;
-        sessionStorage.setItem('stellaway_sw_reloaded', '1');
-      } catch {
-        // Ignore sessionStorage errors
-      }
-      isRefreshing = true;
-      window.location.reload();
-    });
-
     navigator.serviceWorker
       .register('/sw.js', { updateViaCache: 'none' })
       .then((registration) => {

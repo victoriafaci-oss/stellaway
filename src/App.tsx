@@ -28,6 +28,8 @@ import {
   getV2InitialRouteTab,
   hasAppAccess,
   hasRegisteredAccess,
+  isAiStudioEnvironment,
+  isAppInstalledOnDevice,
   isV2OpenMode,
   isPwaShortcutLaunch,
   markAppInstalled,
@@ -38,6 +40,7 @@ import {
 } from './lib/previewAccess';
 import {
   getDeferredInstallPrompt,
+  isAndroidDevice,
   isIOSDevice,
   isStandaloneMode,
   triggerNativeInstall,
@@ -167,6 +170,8 @@ export default function App() {
   const [, setStudioVersionTick] = useState<number>(0);
   const manualLandingRef = React.useRef<boolean>(false);
   const postRegisterWelcomeRef = React.useRef<boolean>(false);
+  const activeTabRef = React.useRef<ActiveTab>(activeTab);
+  activeTabRef.current = activeTab;
   const [activePlanId, setActivePlanId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -190,11 +195,32 @@ export default function App() {
       (window as Window & { __stellawayDeferredPrompt?: Event | null }).__stellawayDeferredPrompt = e;
       clearAppInstalled();
       setDeferredInstallPrompt(e);
+      const inUnlockedApp =
+        activeTabRef.current !== 'landing' &&
+        activeTabRef.current !== 'welcome' &&
+        hasAppAccess();
+      if (
+        inUnlockedApp &&
+        !isAiStudioEnvironment() &&
+        !isStandaloneMode() &&
+        !isPwaShortcutLaunch() &&
+        (isAndroidDevice() || isIOSDevice())
+      ) {
+        try {
+          if (!window.sessionStorage.getItem('stellaway_auto_install_prompted_v1')) {
+            window.sessionStorage.setItem('stellaway_auto_install_prompted_v1', '1');
+            setShowInstallModal(true);
+          }
+        } catch {
+          // Ignore sessionStorage errors
+        }
+      }
     };
     const handleAppInstalled = () => {
       (window as Window & { __stellawayDeferredPrompt?: Event | null }).__stellawayDeferredPrompt = null;
       setDeferredInstallPrompt(null);
       markAppInstalled();
+      setShowInstallModal(false);
       const urlParams = new URLSearchParams(window.location.search);
       if (urlParams.get('view') !== 'landing' && hasAppAccess()) {
         setActiveTab((prev) => (prev === 'landing' ? 'dashboard' : prev));
@@ -205,6 +231,7 @@ export default function App() {
     const handleDisplayModeChange = (e: MediaQueryListEvent) => {
       if (e.matches) {
         markAppInstalled();
+        setShowInstallModal(false);
         const urlParams = new URLSearchParams(window.location.search);
         if (urlParams.get('view') !== 'landing' && hasAppAccess()) {
           setActiveTab((prev) => (prev === 'landing' ? 'dashboard' : prev));
@@ -601,27 +628,68 @@ export default function App() {
     }
   }, [userProfileData, activeTab]);
 
-  const openPostRegisterWelcome = React.useCallback((planId?: string) => {
-    postRegisterWelcomeRef.current = true;
-    setShowPostRegisterWelcome(true);
-    setIsAfterPayment(true);
-    if (planId) {
-      setActivePlanId(planId);
-    }
-    setActiveTab('welcome');
-    setTabHistory(['welcome']);
-    if (!isStandaloneMode()) {
-      setShowInstallModal(true);
-    }
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
-    }
-  }, []);
+  // If user opens StellaWay directly into dashboard from a mobile browser (not from home-screen icon)
+  // and has not installed the shortcut yet, offer the 1-tap install modal once per session after SW/prompt settles.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeTab !== 'dashboard') return;
+    if (isAiStudioEnvironment() || isStandaloneMode() || isPwaShortcutLaunch()) return;
+    if (!isAndroidDevice() && !isIOSDevice()) return;
+
+    const alreadyPromptedThisSession = (() => {
+      try {
+        return window.sessionStorage.getItem('stellaway_auto_install_prompted_v1') === '1';
+      } catch {
+        return false;
+      }
+    })();
+    if (alreadyPromptedThisSession) return;
+
+    const timer = window.setTimeout(() => {
+      if (isStandaloneMode() || isPwaShortcutLaunch()) return;
+      if (getDeferredInstallPrompt() || !isAppInstalledOnDevice()) {
+        try {
+          window.sessionStorage.setItem('stellaway_auto_install_prompted_v1', '1');
+        } catch {
+          // Ignore sessionStorage errors
+        }
+        setShowInstallModal(true);
+      }
+    }, 900);
+
+    return () => window.clearTimeout(timer);
+  }, [activeTab]);
+
+  const openPostRegisterWelcome = React.useCallback(
+    async (planId?: string, options?: { skipInstallModal?: boolean }) => {
+      postRegisterWelcomeRef.current = true;
+      setShowPostRegisterWelcome(true);
+      setIsAfterPayment(true);
+      if (planId) {
+        setActivePlanId(planId);
+      }
+      setActiveTab('welcome');
+      setTabHistory(['welcome']);
+      if (typeof window !== 'undefined') {
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+      }
+      if (!options?.skipInstallModal && !isStandaloneMode()) {
+        if (!isIOSDevice() && getDeferredInstallPrompt()) {
+          const res = await triggerNativeInstall();
+          if (res === 'installed' || res === 'dismissed') {
+            return;
+          }
+        }
+        setShowInstallModal(true);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const handleRegistrationComplete = (e: Event) => {
-      const planId = (e as CustomEvent<{ planId?: string }>).detail?.planId;
-      openPostRegisterWelcome(planId);
+      const detail = (e as CustomEvent<{ planId?: string; skipInstallModal?: boolean }>).detail;
+      void openPostRegisterWelcome(detail?.planId, { skipInstallModal: detail?.skipInstallModal });
     };
     window.addEventListener('stellaway-registration-complete', handleRegistrationComplete);
     return () => {

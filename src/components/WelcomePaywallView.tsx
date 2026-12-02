@@ -8,12 +8,18 @@ import { withStripeLocale, getLocalizedPlanName } from '../lib/i18nHelpers';
 import {
   hasAppAccess,
   isAiStudioEnvironment,
+  isAuthorizedMemberEmail,
   isV2OpenMode,
   markPendingStripeCheckout,
   persistAppAccess,
   verifyAccessByEmail,
 } from '../lib/previewAccess';
-import { isStandaloneMode } from '../lib/pwaInstall';
+import {
+  getDeferredInstallPrompt,
+  isIOSDevice,
+  isStandaloneMode,
+  triggerNativeInstall,
+} from '../lib/pwaInstall';
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 
 interface WelcomePaywallViewProps {
@@ -23,7 +29,7 @@ interface WelcomePaywallViewProps {
   selectedPlanDefault?: 'free2days' | 'mensual' | 'anual';
   onTriggerInstall?: () => void;
   showPostRegisterWelcome?: boolean;
-  onPostRegisterWelcome?: (planId?: string) => void;
+  onPostRegisterWelcome?: (planId?: string, options?: { skipInstallModal?: boolean }) => void;
 }
 
 function safeStorageGet(key: string): string | null {
@@ -177,6 +183,13 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       });
   }, [language]);
 
+  const triggerDirectAndroidInstall = async (): Promise<'installed' | 'dismissed' | 'unavailable'> => {
+    if (isStandaloneMode() || isIOSDevice() || !getDeferredInstallPrompt()) {
+      return 'unavailable';
+    }
+    return triggerNativeInstall();
+  };
+
   // Handle Name + Email submission for 48-hour free trial
   const handleSendEmailCode = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,29 +223,28 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       safeStorageSet('stellaway_user_email', cleanEmail);
       safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
 
-      // Before enforcing local device trial limit, verify if this email already holds active access
-      const existing = await verifyAccessByEmail(cleanEmail, language);
-      if (existing.hasAccess) {
-        const resolvedPlanId = existing.planId || 'anual';
+      // Instant zero-latency unlock for authorized emails so Android user activation is preserved
+      if (isAuthorizedMemberEmail(cleanEmail)) {
+        const resolvedPlanId = 'anual';
         persistAppAccess({
           planId: resolvedPlanId,
-          email: existing.customerEmail || cleanEmail,
+          email: cleanEmail,
           name: `${cleanFirst} ${cleanLast}`.trim(),
-          trialExpiresAt: existing.trialExpiresAt,
-          provider: existing.provider || 'Stripe Payments',
-          transactionId: existing.subscriptionId,
+          provider: 'StellaWay Member Pass',
         });
         if (user) {
           saveUserProfileData({
             subscriptionPlan: resolvedPlanId,
             accessActive: true,
-            trialEmail: existing.customerEmail || cleanEmail,
-            ...(existing.trialExpiresAt ? { trialExpiresAt: existing.trialExpiresAt } : {}),
-            paymentProvider: existing.provider || 'Stripe Payments',
+            trialEmail: cleanEmail,
+            paymentProvider: 'StellaWay Member Pass',
           }).catch(() => {});
         }
+        const installOutcome = await triggerDirectAndroidInstall();
         if (!isStandaloneMode() && onPostRegisterWelcome) {
-          onPostRegisterWelcome(resolvedPlanId);
+          onPostRegisterWelcome(resolvedPlanId, {
+            skipInstallModal: installOutcome === 'installed' || installOutcome === 'dismissed',
+          });
         } else {
           onEnterApp();
         }
@@ -240,6 +252,36 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       }
 
       if (usedEmails.includes(cleanEmail) || deviceUsed === 'true') {
+        const existing = await verifyAccessByEmail(cleanEmail, language);
+        if (existing.hasAccess) {
+          const resolvedPlanId = existing.planId || 'anual';
+          persistAppAccess({
+            planId: resolvedPlanId,
+            email: existing.customerEmail || cleanEmail,
+            name: `${cleanFirst} ${cleanLast}`.trim(),
+            trialExpiresAt: existing.trialExpiresAt,
+            provider: existing.provider || 'Stripe Payments',
+            transactionId: existing.subscriptionId,
+          });
+          if (user) {
+            saveUserProfileData({
+              subscriptionPlan: resolvedPlanId,
+              accessActive: true,
+              trialEmail: existing.customerEmail || cleanEmail,
+              ...(existing.trialExpiresAt ? { trialExpiresAt: existing.trialExpiresAt } : {}),
+              paymentProvider: existing.provider || 'Stripe Payments',
+            }).catch(() => {});
+          }
+          const installOutcome = await triggerDirectAndroidInstall();
+          if (!isStandaloneMode() && onPostRegisterWelcome) {
+            onPostRegisterWelcome(resolvedPlanId, {
+              skipInstallModal: installOutcome === 'installed' || installOutcome === 'dismissed',
+            });
+          } else {
+            onEnterApp();
+          }
+          return;
+        }
         setTrialError(t('welcomeErrPhoneUsed', 'Este email o dispositivo ya utilizó la prueba gratuita de 48h. Selecciona el Plan Mensual o Anual.'));
         return;
       }
@@ -259,9 +301,6 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             ? new Date(data.expiresAt).getTime()
             : Date.now() + 48 * 3600 * 1000
           : undefined;
-        if (onPostRegisterWelcome) {
-          onPostRegisterWelcome(resolvedPlanId);
-        }
         persistAppAccess({
           planId: resolvedPlanId,
           email: data.email || cleanEmail,
@@ -283,7 +322,12 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(data.email || cleanEmail);
         setEmailStep('verified');
-        if (!onPostRegisterWelcome) {
+        const installOutcome = await triggerDirectAndroidInstall();
+        if (onPostRegisterWelcome) {
+          onPostRegisterWelcome(resolvedPlanId, {
+            skipInstallModal: installOutcome === 'installed' || installOutcome === 'dismissed',
+          });
+        } else {
           onEnterApp();
         }
         return;
@@ -339,9 +383,6 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
       if (res.ok && data?.verified === true) {
         const trialExpiresAt = data.expiresAt ? new Date(data.expiresAt).getTime() : Date.now() + 48 * 3600 * 1000;
-        if (onPostRegisterWelcome) {
-          onPostRegisterWelcome('free2days');
-        }
         persistAppAccess({
           planId: 'free2days',
           email: cleanEmail,
@@ -363,7 +404,12 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(cleanEmail);
         setEmailStep('verified');
-        if (!onPostRegisterWelcome) {
+        const installOutcome = await triggerDirectAndroidInstall();
+        if (onPostRegisterWelcome) {
+          onPostRegisterWelcome('free2days', {
+            skipInstallModal: installOutcome === 'installed' || installOutcome === 'dismissed',
+          });
+        } else {
           onEnterApp();
         }
       } else {
@@ -437,8 +483,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             transactionId: existing.subscriptionId,
           });
           setIsProcessingPayment(false);
+          const installOutcome = await triggerDirectAndroidInstall();
           if (!isStandaloneMode() && onPostRegisterWelcome) {
-            onPostRegisterWelcome(resolvedPlanId);
+            onPostRegisterWelcome(resolvedPlanId, {
+              skipInstallModal: installOutcome === 'installed' || installOutcome === 'dismissed',
+            });
           } else {
             onEnterApp();
           }
@@ -542,6 +591,32 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
       safeStorageSet('stellaway_user_email', cleanEmail);
       safeStorageSet('stellaway_pending_checkout_email', cleanEmail);
 
+      if (isAuthorizedMemberEmail(cleanEmail)) {
+        const resolvedPlanId = 'anual';
+        persistAppAccess({
+          planId: resolvedPlanId,
+          email: cleanEmail,
+          provider: 'StellaWay Member Pass',
+        });
+        if (user) {
+          saveUserProfileData({
+            subscriptionPlan: resolvedPlanId,
+            accessActive: true,
+            trialEmail: cleanEmail,
+            paymentProvider: 'StellaWay Member Pass',
+          }).catch(() => {});
+        }
+        const installOutcome = await triggerDirectAndroidInstall();
+        if (!isStandaloneMode() && onPostRegisterWelcome) {
+          onPostRegisterWelcome(resolvedPlanId, {
+            skipInstallModal: installOutcome === 'installed' || installOutcome === 'dismissed',
+          });
+        } else {
+          onEnterApp();
+        }
+        return;
+      }
+
       const result = await verifyAccessByEmail(cleanEmail, language);
       if (result.hasAccess) {
         const resolvedPlanId = result.planId || 'anual';
@@ -561,8 +636,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             paymentProvider: result.provider || 'Stripe Payments',
           }).catch(() => {});
         }
+        const installOutcome = await triggerDirectAndroidInstall();
         if (!isStandaloneMode() && onPostRegisterWelcome) {
-          onPostRegisterWelcome(resolvedPlanId);
+          onPostRegisterWelcome(resolvedPlanId, {
+            skipInstallModal: installOutcome === 'installed' || installOutcome === 'dismissed',
+          });
         } else {
           onEnterApp();
         }
