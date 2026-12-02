@@ -13,6 +13,11 @@ import {
   persistAppAccess,
   verifyAccessByEmail,
 } from '../lib/previewAccess';
+import {
+  isIOSDevice,
+  isStandaloneMode,
+  triggerNativeInstall,
+} from '../lib/pwaInstall';
 import heroNebulaImg from '../assets/images/v2_hero_nebula_sky_1795505139848.jpg';
 
 interface WelcomePaywallViewProps {
@@ -278,6 +283,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(data.email || cleanEmail);
         setEmailStep('verified');
+        if (!isIOSDevice() && !isStandaloneMode()) {
+          await triggerNativeInstall();
+        }
         if (!onPostRegisterWelcome) {
           onEnterApp();
         }
@@ -358,6 +366,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
 
         setActiveTrialEmail(cleanEmail);
         setEmailStep('verified');
+        if (!isIOSDevice() && !isStandaloneMode()) {
+          await triggerNativeInstall();
+        }
         if (!onPostRegisterWelcome) {
           onEnterApp();
         }
@@ -551,6 +562,9 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
             ...(result.trialExpiresAt ? { trialExpiresAt: result.trialExpiresAt } : {}),
             paymentProvider: result.provider || 'Stripe Payments',
           }).catch(() => {});
+        }
+        if (!isIOSDevice() && !isStandaloneMode()) {
+          await triggerNativeInstall();
         }
         onEnterApp();
         return;
@@ -1126,7 +1140,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                   <div className="pt-1">
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
+                        if (!isIOSDevice() && !isStandaloneMode()) {
+                          const res = await triggerNativeInstall();
+                          if (res === 'installed') return;
+                        }
                         if (onTriggerInstall) {
                           onTriggerInstall();
                         } else {
@@ -1416,7 +1434,11 @@ export const WelcomePaywallView: React.FC<WelcomePaywallViewProps> = ({
                   <div className="pt-2">
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
+                        if (!isIOSDevice() && !isStandaloneMode()) {
+                          const res = await triggerNativeInstall();
+                          if (res === 'installed') return;
+                        }
                         if (onTriggerInstall) {
                           onTriggerInstall();
                         } else {

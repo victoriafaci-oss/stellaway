@@ -62,6 +62,15 @@ self.addEventListener('fetch', (event) => {
 
   const requestUrl = new URL(event.request.url);
 
+  // Bypass Vite dev/HMR endpoints so SW works cleanly in dev & preview environments
+  if (
+    requestUrl.pathname.startsWith('/@') ||
+    requestUrl.pathname.startsWith('/src/') ||
+    requestUrl.pathname.startsWith('/node_modules/')
+  ) {
+    return;
+  }
+
   // Never intercept or cache live version checks
   if (requestUrl.pathname === '/version.json') {
     event.respondWith(fetch(event.request.url, { cache: 'no-store' }));

@@ -35,6 +35,12 @@ import {
   restoreAccessFromIndexedDb,
   shouldSkipLanding,
 } from './lib/previewAccess';
+import {
+  getDeferredInstallPrompt,
+  isIOSDevice,
+  isStandaloneMode,
+  triggerNativeInstall,
+} from './lib/pwaInstall';
 
 function safeAppStorageGet(key: string): string | null {
   try {
@@ -211,7 +217,13 @@ export default function App() {
     standaloneMedia?.addEventListener?.('change', handleDisplayModeChange);
 
     // Listen for custom open-install-modal event from anywhere in the app
-    const handleOpenInstall = () => setShowInstallModal(true);
+    const handleOpenInstall = async () => {
+      if (!isIOSDevice() && !isStandaloneMode() && getDeferredInstallPrompt()) {
+        const res = await triggerNativeInstall();
+        if (res === 'installed') return;
+      }
+      setShowInstallModal(true);
+    };
     window.addEventListener('open-install-modal', handleOpenInstall);
 
     // Verify returning payment from Stripe or PayPal server-side before unlocking
@@ -680,7 +692,13 @@ export default function App() {
         <LandingPageV2
           nightVision={nightVision}
           setNightVision={setNightVision}
-          onOpenInstall={() => setShowInstallModal(true)}
+          onOpenInstall={async () => {
+            if (!isIOSDevice() && !isStandaloneMode() && getDeferredInstallPrompt()) {
+              const res = await triggerNativeInstall();
+              if (res === 'installed') return;
+            }
+            setShowInstallModal(true);
+          }}
           onOpenShop={() => {
             if (hasAppAccess()) {
               setTabHistory(['landing', 'dashboard', 'shop']);
@@ -813,8 +831,12 @@ export default function App() {
             onEnterApp={() => navigateTo('dashboard')}
             onNavigateTab={(tab) => navigateTo(tab)}
             nightVision={nightVision}
-            onTriggerInstall={() => {
+            onTriggerInstall={async () => {
               setIsAfterPayment(true);
+              if (!isIOSDevice() && !isStandaloneMode() && getDeferredInstallPrompt()) {
+                const res = await triggerNativeInstall();
+                if (res === 'installed') return;
+              }
               setShowInstallModal(true);
             }}
             showPostRegisterWelcome={showPostRegisterWelcome}
@@ -833,7 +855,13 @@ export default function App() {
             onExploreEclipse2027={() => navigateTo('eclipse2027')}
             onExploreWeather={() => navigateTo('weather')}
             onExploreShop={() => navigateTo('shop')}
-            onTriggerInstall={() => setShowInstallModal(true)}
+            onTriggerInstall={async () => {
+              if (!isIOSDevice() && !isStandaloneMode() && getDeferredInstallPrompt()) {
+                const res = await triggerNativeInstall();
+                if (res === 'installed') return;
+              }
+              setShowInstallModal(true);
+            }}
             openModal={(type) => setModalType(type)}
           />
         )}

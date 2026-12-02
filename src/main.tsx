@@ -25,67 +25,69 @@ if (typeof window !== 'undefined') {
     window.dispatchEvent(new CustomEvent('stellaway-install-prompt-ready'));
   });
 
-  if ('serviceWorker' in navigator && import.meta.env.PROD) {
-    window.addEventListener('load', () => {
-      let hadController = Boolean(navigator.serviceWorker.controller);
-      let isRefreshing = false;
+  if ('serviceWorker' in navigator) {
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    let isRefreshing = false;
 
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        // Never force-reload on first-time SW claim (it wipes beforeinstallprompt and interrupts return flows)
-        if (!hadController) {
-          hadController = true;
-          return;
-        }
-        if (isRefreshing) return;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      // Never force-reload on first-time SW claim (it wipes beforeinstallprompt and interrupts return flows)
+      if (!hadController) {
+        hadController = true;
+        return;
+      }
+      if (isRefreshing) return;
 
-        const search = window.location.search || '';
-        if (/[?&](pago|session_id|paypal|handoff)=/i.test(search)) {
-          return;
-        }
+      const search = window.location.search || '';
+      if (/[?&](pago|session_id|paypal|handoff)=/i.test(search)) {
+        return;
+      }
 
-        try {
-          if (sessionStorage.getItem('stellaway_sw_reloaded') === '1') return;
-          sessionStorage.setItem('stellaway_sw_reloaded', '1');
-        } catch {
-          // Ignore sessionStorage errors
-        }
-        isRefreshing = true;
-        window.location.reload();
+      try {
+        if (sessionStorage.getItem('stellaway_sw_reloaded') === '1') return;
+        sessionStorage.setItem('stellaway_sw_reloaded', '1');
+      } catch {
+        // Ignore sessionStorage errors
+      }
+      isRefreshing = true;
+      window.location.reload();
+    });
+
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((registration) => {
+        registration.addEventListener('updatefound', () => {
+          const newWorker = registration.installing;
+          if (!newWorker) return;
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              newWorker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
+        });
+      })
+      .catch(() => {
+        // Ignore service worker registration errors in unsupported contexts
       });
 
-      navigator.serviceWorker
-        .register('/sw.js', { updateViaCache: 'none' })
-        .then((registration) => {
-          registration.addEventListener('updatefound', () => {
-            const newWorker = registration.installing;
-            if (!newWorker) return;
-            newWorker.addEventListener('statechange', () => {
-              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-                newWorker.postMessage({ type: 'SKIP_WAITING' });
+    if (import.meta.env.PROD) {
+      window.addEventListener('load', () => {
+        const currentBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
+        if (currentBuildId) {
+          fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+              if (data?.buildId && data.buildId !== currentBuildId) {
+                navigator.serviceWorker.getRegistrations().then((regs) => {
+                  regs.forEach((r) => r.update());
+                });
               }
+            })
+            .catch(() => {
+              // Ignore offline version check errors
             });
-          });
-        })
-        .catch(() => {
-          // Ignore service worker registration errors in unsupported contexts
-        });
-
-      const currentBuildId = typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '';
-      if (currentBuildId) {
-        fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' })
-          .then((res) => (res.ok ? res.json() : null))
-          .then((data) => {
-            if (data?.buildId && data.buildId !== currentBuildId) {
-              navigator.serviceWorker.getRegistrations().then((regs) => {
-                regs.forEach((r) => r.update());
-              });
-            }
-          })
-          .catch(() => {
-            // Ignore offline version check errors
-          });
-      }
-    });
+        }
+      });
+    }
   }
 }
 
